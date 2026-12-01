@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 
 import { useAuth } from '../../context/AuthContext';
+import { NotificationBell } from '../../components/common/NotificationBell';
 import { useActiveExtension } from '../../hooks/useActiveExtension';
 import { crmApi } from '../../services/api';
 import {
@@ -261,8 +262,18 @@ export const DashboardPage: React.FC = () => {
     };
   }, [isClient]);
   if (!checked) return null;
-  if (definition && !isClient) return <ExtensionDashboard definition={definition} />;
-  return <CoreDashboardPage />;
+  // CRM 3.64.6: the alerts bell (unread count, newest alerts, "See all alerts" → My Alerts) on the Dashboard, staff only.
+  const bell = !isClient ? (
+    <div className="flex justify-end" data-testid="dashboard-alerts-bell">
+      <NotificationBell />
+    </div>
+  ) : null;
+  return (
+    <div className="flex flex-col gap-3">
+      {bell}
+      {definition && !isClient ? <ExtensionDashboard definition={definition} /> : <CoreDashboardPage />}
+    </div>
+  );
 };
 
 const CoreDashboardPage: React.FC = () => {
@@ -303,6 +314,11 @@ const CoreDashboardPage: React.FC = () => {
     // The deals pipeline / forecast card needs Opportunities (hidden by some extensions).
     if (!isModuleVisible('opportunities')) {
       sections = sections.filter((s) => s !== 'sales_pipeline');
+    }
+    // CRM 3.69.0: activities hidden → no assigned-activities card; the calendar too when there are no tasks
+    // either (it shows activities and tasks). "Recent Activity" is the audit feed and stays.
+    if (!isModuleVisible('activities')) {
+      sections = sections.filter((s) => s !== 'my_assigned_activities' && (showProjects || s !== 'calendar_schedule'));
     }
     return sections;
   }, [activeRole, isClient, showProjects, isModuleVisible]);
@@ -508,8 +524,12 @@ const CoreDashboardPage: React.FC = () => {
       />
 
       {/* 2. Scheduled activities about to start — time-critical, so it sits first. */}
-      <MissedActivityAlert />
-      <ActivityReminderStrip data={currentData} />
+      {isModuleVisible('activities') && (
+        <>
+          <MissedActivityAlert />
+          <ActivityReminderStrip data={currentData} />
+        </>
+      )}
 
       {/* 3. Attention Radar Banner */}
       {showAttentionRadar && (

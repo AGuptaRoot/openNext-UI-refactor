@@ -231,6 +231,12 @@ export const QuotationCreatePage: React.FC = () => {
   const issueDateMin = !isEdit ? dateRules.issueDateMin || '' : '';
   const validTillLimit = dateRules.validTillMax || '';
   const validTillLimitText = validTillLimit ? `${dateRules.validTillMaxLabel || 'the latest allowed date'} (${formatDay(validTillLimit)})` : '';
+  /**
+   * CRM 3.64.5: Valid Till is at least 1 day after Issue Date. "Valid today only" (Valid Till = Issue Date) only
+   * when the extension's latest allowed date is the issue date itself (e.g. the trip starts today).
+   */
+  const sameDayOnly = Boolean(validTillLimit && issueDate && validTillLimit === issueDate);
+  const validTillMin = issueDate ? (sameDayOnly ? issueDate : addDays(issueDate, 1)) : '';
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -994,6 +1000,10 @@ export const QuotationCreatePage: React.FC = () => {
       setError(`Issue Date cannot be before ${formatDay(issueDateMin)}.`);
       return;
     }
+    if (validTill === issueDate && !sameDayOnly && !isEdit) {
+      setError('Valid Till must be at least 1 day after Issue Date.');
+      return;
+    }
     if (validTill < issueDate) {
       setError('Valid Till cannot be before Issue Date.');
       return;
@@ -1561,7 +1571,7 @@ export const QuotationCreatePage: React.FC = () => {
                 max={validTillLimit || undefined}
                 onChange={(e) => {
                   setIssueDate(e.target.value);
-                  if (validTill < e.target.value) {
+                  if (validTill <= e.target.value && !(validTillLimit && validTillLimit === e.target.value)) {
                     const next = addDays(e.target.value, 30);
                     setValidTill(validTillLimit && next > validTillLimit && validTillLimit >= e.target.value ? validTillLimit : next);
                   }
@@ -1573,13 +1583,24 @@ export const QuotationCreatePage: React.FC = () => {
                 className={financeFieldClass}
                 type="date"
                 value={validTill}
-                min={issueDate || undefined}
+                min={(isEdit ? issueDate : validTillMin) || undefined}
                 max={validTillLimit || undefined}
                 onChange={(e) => {
                   validTillTouched.current = true;
                   setValidTill(e.target.value);
                 }}
               />
+              {!isEdit && validTill && issueDate && validTill === issueDate ? (
+                sameDayOnly ? (
+                  <p className="m-0 mt-1 text-[11px] font-semibold text-amber-700" data-testid="quotation-valid-today-only">
+                    Valid today only — the client must accept it (or staff confirm the sale) before midnight.
+                  </p>
+                ) : (
+                  <p className="m-0 mt-1 text-[11px] text-rose-700" data-testid="quotation-valid-till-min">
+                    Valid Till must be at least 1 day after Issue Date.
+                  </p>
+                )
+              ) : null}
               {validTillLimit ? (
                 <p
                   className={`m-0 mt-1 text-[11px] ${validTill > validTillLimit ? 'text-rose-700' : 'text-zinc-500'}`}

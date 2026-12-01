@@ -209,8 +209,9 @@ export const InvoicesPage: React.FC = () => {
         recurringProfileId: profileFilter || undefined,
       };
       const [listRes, kpiRes] = await Promise.all([
-        crmApi.listInvoices({ ...common, page, limit: PAGE_SIZE }),
-        crmApi.listInvoices({ ...common, page: 1, limit: 500 }),
+        // CRM 3.65.2: only the table's fields (the KPI cards read status and amounts only).
+        crmApi.listInvoices({ ...common, page, limit: PAGE_SIZE, view: 'list' }),
+        crmApi.listInvoices({ ...common, page: 1, limit: 500, view: 'list' }),
       ]);
       setItems(listRes.data || []);
       setPagination(
@@ -490,6 +491,17 @@ export const InvoicesPage: React.FC = () => {
                   className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-zinc-300 bg-white px-3 py-2 text-xs font-semibold text-zinc-800"
                 >
                   <DocumentScannerOutlinedIcon sx={{ fontSize: 16 }} /> Scan PDF
+                </button>
+              )}
+              {/* CRM 3.64.0: client → contact → the extension's steps → pricing, in one guided page. */}
+              {canWriteFinance && salesFlow.guidedInvoice && hasPermission('crm.clients.write') && hasPermission('crm.leads.write') && (
+                <button
+                  type="button"
+                  data-testid="invoices-from-scratch-btn"
+                  onClick={() => navigate('/invoices/from-scratch')}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-zinc-300 bg-white px-3 py-2 text-xs font-semibold text-zinc-800"
+                >
+                  <AddIcon sx={{ fontSize: 16 }} /> {salesFlow.guidedInvoice.label || 'Create Direct Invoice'}
                 </button>
               )}
               {canWriteFinance && (

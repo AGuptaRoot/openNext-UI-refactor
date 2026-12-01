@@ -11,6 +11,13 @@ export interface CrmNotification {
   createdAt: string | null;
 }
 
+/** CRM 3.64.6: one alert type of GET /devices/preferences (pop-up on my phones / browsers). */
+export interface CrmPushPreferenceType {
+  type: string;
+  label: string;
+  enabled: boolean;
+}
+
 export interface CrmNotificationFeed {
   items: CrmNotification[];
   unread: number;

@@ -13,7 +13,7 @@ import { useExtensions } from '../hooks/useExtensions';
 import { useSettingsTabGroups } from '../pages/settings/SettingsPage';
 import { CheckoutNoteModal } from './common/CheckoutNoteModal';
 import { ActivityReminderPopup } from './common/ActivityReminderPopup';
-import { NotificationBell } from './common/NotificationBell';
+import { onWebPushOpen, syncWebPush } from '../utils/webPush';
 import { ModuleTour } from '../tours/ModuleTour';
 import { LeadsTour } from '../tours/LeadsTour';
 import { ClientsTour } from '../tours/ClientsTour';
@@ -43,14 +43,16 @@ const EXTENSION_MODULE_LABELS: Record<string, string> = {
   tasks: 'Tasks',
   'time-logs': 'Time Logs',
   'sales-orders': 'Sales Orders',
+  activities: 'Activities',
 };
 
 export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { theme } = useTheme();
-  const { activeRole, isClient, canUseTours, features, hasPermission } = useAuth();
+  const { activeRole, isClient, canUseTours, features, hasPermission, user } = useAuth();
+  const pushUserId = String(user?.userId || '').trim();
   const navigate = useNavigate();
   const location = useLocation();
-  const { declarations, canSeePage, isProduct, isProject, extension } = useActiveExtension();
+  const { declarations, canSeePage, isProduct, isProject, extension, isModuleVisible } = useActiveExtension();
   useDashboardSidebarSync();
 
   const extensionPages = useMemo(() => {
@@ -96,6 +98,15 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
   useEffect(() => {
     if (onSettingsPage) setSettingsNavOpen(true);
   }, [onSettingsPage]);
+
+  // CRM 3.63.4: browser alerts are turned on in Settings → Integrations → My browser alerts. On every load keep
+  // this browser's token fresh (another user signed in here → the old token is removed), and open a clicked
+  // alert in this tab.
+  useEffect(() => {
+    if (!pushUserId || isClient) return undefined;
+    void syncWebPush(pushUserId).catch(() => undefined);
+    return onWebPushOpen((link) => navigate(link));
+  }, [pushUserId, isClient, navigate]);
 
   useEffect(() => {
     const apply = () => {
@@ -303,9 +314,9 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
       {/* </header> */}
       </div>
 
-      {/* Extension Navigation Group Strip (for standalone & top-level access); staff also get the
-          notification bell at its right end (CRM 3.33.0). */}
-      {(extensionPages.length > 0 || !isClient) && (
+      {/* Extension Navigation Group Strip (standalone; inside the CMS the sidebar shows these pages and the
+          sidebar sync removes this strip). CRM 3.63.2: the notification bell was removed. */}
+      {extensionPages.length > 0 && (
         <div
           data-crm-extension-nav="true"
           className="bg-white dark:bg-zinc-900 border-b border-zinc-200 dark:border-zinc-800 px-4 sm:px-6 lg:px-8 py-2 flex items-center gap-2 text-xs"
@@ -336,7 +347,6 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
             );
           })}
           </div>
-          {!isClient ? <NotificationBell /> : null}
         </div>
       )}
 
@@ -351,8 +361,8 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
       {/* Global Check-Out Work Note Modal */}
       <CheckoutNoteModal />
 
-      {/* Hourly reminder for the activities assigned to this user */}
-      <ActivityReminderPopup />
+      {/* Hourly reminder for the activities assigned to this user (CRM 3.69.0: not when the extension hides activities) */}
+      {isModuleVisible('activities') && <ActivityReminderPopup />}
     </div>
   );
 };

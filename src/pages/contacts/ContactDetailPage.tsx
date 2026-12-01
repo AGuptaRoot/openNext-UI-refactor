@@ -27,10 +27,10 @@ import {
 } from '../../components/contacts/ContactFormFields';
 import { ContactDuplicateBanner } from '../../components/contacts/ContactDuplicateBanner';
 import { useContactDuplicates } from '../../components/contacts/useContactDuplicates';
-import { LinkLeadModal } from '../../components/contacts/LinkLeadModal';
 import { LinkClientModal } from '../../components/contacts/LinkClientModal';
 import { useExtensionTabs } from '../../components/extensions/ExtensionTabs';
 import { ExtensionMount } from '../../components/extensions/ExtensionMount';
+import { useActiveExtension } from '../../hooks/useActiveExtension';
 
 /** Max linked leads/clients resolved to titles on the detail page (the rest stay as id links). */
 const LINKED_LOOKUP_LIMIT = 25;
@@ -54,6 +54,10 @@ export const ContactDetailPage: React.FC = () => {
   const canDelete = hasAnyPermission('crm.contacts.delete', 'crm.leads.delete', 'crm.leads.write');
   const canReadLeads = hasAnyPermission('crm.leads.read');
   const canReadClients = hasAnyPermission('crm.clients.read', 'crm.leads.read');
+  // CRM 3.73.0: the active extension may leave out the "link lead / link client" options (manifest
+  // hiddenRecordTabs "contact.links"). Linked records still show and can still be unlinked.
+  const { extension: activeExtensionInfo } = useActiveExtension();
+  const linkingAllowed = !(activeExtensionInfo.hiddenRecordTabs || []).includes('contact.links');
 
   const [contact, setContact] = useState<PersonContact | null>(null);
   // Sections the active workspace extension adds to a contact (json/tabs.json → contactDetail).
@@ -63,7 +67,6 @@ export const ContactDetailPage: React.FC = () => {
   const [linkedClients, setLinkedClients] = useState<LinkedClientRow[]>([]);
   const [companyLeads, setCompanyLeads] = useState<SameCompanyLeadItem[]>([]);
   const [loadingCompanyLeads, setLoadingCompanyLeads] = useState(false);
-  const [showLinkLeadModal, setShowLinkLeadModal] = useState(false);
   const [showLinkClientModal, setShowLinkClientModal] = useState(false);
   const [actionBusyId, setActionBusyId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -437,30 +440,12 @@ export const ContactDetailPage: React.FC = () => {
                     {leadsCount}
                   </span>
                 </span>
-                {canWrite && canReadLeads && (
-                  <button
-                    type="button"
-                    onClick={() => setShowLinkLeadModal(true)}
-                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-zinc-900 bg-white hover:bg-zinc-100 border border-zinc-300 rounded px-2 py-0.5 cursor-pointer shadow-2xs"
-                  >
-                    <AddIcon sx={{ fontSize: 13 }} />
-                    Link Lead
-                  </button>
-                )}
+                {/* CRM 3.74.0: leads are not linked from the contact page (any extension). */}
               </div>
 
               {linkedLeads.length === 0 ? (
                 <div className="text-[11px] text-zinc-500 py-1">
                   No lead directly linked to this contact.
-                  {canWrite && canReadLeads && (
-                    <button
-                      type="button"
-                      onClick={() => setShowLinkLeadModal(true)}
-                      className="block text-zinc-900 font-semibold underline mt-1 cursor-pointer"
-                    >
-                      + Link an existing lead
-                    </button>
-                  )}
                 </div>
               ) : (
                 <ul className="list-none m-0 p-0 flex flex-col gap-2">
@@ -526,7 +511,7 @@ export const ContactDetailPage: React.FC = () => {
                     {clientsCount}
                   </span>
                 </span>
-                {canWrite && canReadClients && (
+                {canWrite && linkingAllowed && canReadClients && (
                   <button
                     type="button"
                     onClick={() => setShowLinkClientModal(true)}
@@ -541,7 +526,7 @@ export const ContactDetailPage: React.FC = () => {
               {linkedClients.length === 0 ? (
                 <div className="text-[11px] text-zinc-500 py-1">
                   No client directly linked to this contact.
-                  {canWrite && canReadClients && (
+                  {canWrite && linkingAllowed && canReadClients && (
                     <button
                       type="button"
                       onClick={() => setShowLinkClientModal(true)}
@@ -677,7 +662,7 @@ export const ContactDetailPage: React.FC = () => {
                       )}
                     </div>
 
-                    {!item.isDirectlyLinked && canWrite && (
+                    {!item.isDirectlyLinked && canWrite && linkingAllowed && (
                       <div className="mt-2 pt-2 border-t border-zinc-100 flex items-center justify-between">
                         <span className="text-[10px] text-zinc-400">Not linked to contact</span>
                         <button
@@ -760,19 +745,8 @@ export const ContactDetailPage: React.FC = () => {
         </aside>
       </div>
 
-      {/* Link Lead Modal */}
-      {showLinkLeadModal && id && (
-        <LinkLeadModal
-          contactId={id}
-          contactName={title}
-          existingLeadIds={linkedLeads.map((l) => l.id)}
-          onClose={() => setShowLinkLeadModal(false)}
-          onLinked={() => void load()}
-        />
-      )}
-
       {/* Link Client Modal */}
-      {showLinkClientModal && id && (
+      {showLinkClientModal && linkingAllowed && id && (
         <LinkClientModal
           contactId={id}
           contactName={title}

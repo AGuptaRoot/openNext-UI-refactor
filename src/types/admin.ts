@@ -158,6 +158,30 @@ export interface FcmIntegrationStatus {
   projectId: string;
   message: string;
   types?: Array<{ type: string; label: string }>;
+  /** CRM 3.62.0: browser alerts (web push). */
+  web?: {
+    configured: boolean;
+    ready: boolean;
+    projectId: string;
+    appId: string;
+    vapidSet: boolean;
+    projectMatches: boolean;
+    message: string;
+  };
+}
+
+/** CRM 3.62.0: GET /devices/web-config — public Firebase values for browser alerts. */
+export interface WebPushClientConfig {
+  enabled: boolean;
+  config: {
+    apiKey: string;
+    authDomain?: string;
+    projectId: string;
+    storageBucket?: string;
+    messagingSenderId: string;
+    appId: string;
+  } | null;
+  vapidKey: string;
 }
 
 /** Google Maps / Places — status never returns the raw key (use client-key endpoint). */

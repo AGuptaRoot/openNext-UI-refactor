@@ -78,7 +78,7 @@ export function contactFormToInput(values: ContactFormValues): PersonContactInpu
  */
 export function validateContactForm(
   values: ContactFormValues,
-  options: { requireReachability?: boolean } = {}
+  options: { requireReachability?: boolean; requireJobTitle?: boolean } = {}
 ): string | null {
   if (!values.name.trim()) return 'Contact name is required.';
   if (values.name.trim().length > 120) return 'Contact name must be 120 characters or fewer.';
@@ -90,6 +90,8 @@ export function validateContactForm(
     if (!email) return 'Email address is required.';
     if (!phoneDigits) return 'Mobile number is required.';
   }
+  // CRM 3.64.1: Contacts → Create Contact also needs the job title (same rules as Create Invoice from Scratch).
+  if (options.requireJobTitle && !values.jobTitle.trim()) return 'Job title is required.';
   if (email && !CONTACT_EMAIL_RE.test(email)) return 'Enter a valid email address.';
   if (phoneDigits && !CONTACT_PHONE_RE.test(phoneDigits)) {
     return 'Enter a valid mobile number (7–15 digits; country code allowed).';
@@ -120,6 +122,10 @@ interface ContactFormFieldsProps {
   disabled?: boolean;
   /** Marks email + mobile as required in the UI. */
   requireReachability?: boolean;
+  /** CRM 3.64.1: marks the job title as required in the UI. */
+  requireJobTitle?: boolean;
+  /** CRM 3.64.2: the company name is fixed by the caller (e.g. the client of Create Invoice from Scratch). */
+  companyLocked?: boolean;
   onUploadError?: (message: string) => void;
   /** When set, adds data-tour="<prefix>-<field>" attributes (guided tours). */
   tourPrefix?: string;
@@ -139,6 +145,8 @@ export const ContactFormFields: React.FC<ContactFormFieldsProps> = ({
   onFieldBlur,
   disabled = false,
   requireReachability = false,
+  requireJobTitle = false,
+  companyLocked = false,
   onUploadError,
   tourPrefix,
 }) => {
@@ -277,7 +285,8 @@ export const ContactFormFields: React.FC<ContactFormFieldsProps> = ({
             required
             maxLength={160}
             value={values.companyName}
-            disabled={disabled}
+            disabled={disabled || companyLocked}
+            title={companyLocked ? 'Taken from the client' : undefined}
             onChange={(e) => onChange({ companyName: e.target.value })}
             placeholder="e.g. Acme Corporation"
             className={inputClass}
@@ -285,7 +294,7 @@ export const ContactFormFields: React.FC<ContactFormFieldsProps> = ({
         </div>
 
         <div {...tour('job')} className="sm:col-span-6">
-          <label className={labelClass}>Job title</label>
+          <label className={labelClass}>Job title{requireJobTitle ? ' *' : ''}</label>
           <input
             type="text"
             maxLength={120}

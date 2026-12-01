@@ -40,6 +40,8 @@ interface LeadDetailModalProps {
   canWrite?: boolean;
   canDelete?: boolean;
   canConvert?: boolean;
+  /** CRM 3.69.0: false when the active extension hides activities. */
+  showActivities?: boolean;
 }
 
 type TabKey = 'details' | 'qualification' | 'activities' | 'followups';
@@ -63,6 +65,7 @@ export const LeadDetailModal: React.FC<LeadDetailModalProps> = ({
   canWrite = false,
   canDelete = false,
   canConvert = false,
+  showActivities = true,
 }) => {
   const { confirm } = useDialog();
   const [activeTab, setActiveTab] = useState<TabKey>('details');
@@ -355,7 +358,7 @@ export const LeadDetailModal: React.FC<LeadDetailModalProps> = ({
           { key: 'qualification', label: 'BANT Qualification' },
           { key: 'activities', label: `Activities (${activities.length})` },
           { key: 'followups', label: `Follow-ups (${followUps.length})` },
-        ].map((tab) => (
+        ].filter((tab) => showActivities || tab.key !== 'activities').map((tab) => (
           <button
             key={tab.key}
             type="button"
@@ -558,7 +561,7 @@ export const LeadDetailModal: React.FC<LeadDetailModalProps> = ({
         )}
 
         {/* TAB 3: ACTIVITIES */}
-        {activeTab === 'activities' && (
+        {activeTab === 'activities' && showActivities && (
           <div className="flex flex-col gap-5">
             {/* Add Activity Form */}
             <form onSubmit={handleAddActivity} className="p-4 rounded-xl border border-zinc-200 bg-zinc-50 flex flex-col gap-3">

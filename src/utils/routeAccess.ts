@@ -141,6 +141,8 @@ const EXTENSION_MODULE_LABELS: Record<string, string> = {
   tasks: 'Tasks',
   'time-logs': 'Time Logs',
   'sales-orders': 'Sales Orders',
+  // CRM 3.69.0: an extension may hide lead / client activities (/activities/:id stays closed too).
+  activities: 'Activities',
 };
 
 export function normalizeRoutePath(pathname: string): string {

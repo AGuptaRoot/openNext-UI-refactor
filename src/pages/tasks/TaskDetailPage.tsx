@@ -48,7 +48,10 @@ import {
   TASK_STATUSES,
   TASK_CLIENT_STATUSES,
   TaskPriority,
+  TaskDueDateRequestItem,
+  TaskDueDateRequestContext,
 } from '../../types/tasks';
+import { DueDateChangeModal } from '../../components/tasks/DueDateChangeModal';
 import { TimeLogItem } from '../../types/timeLogs';
 import { ProjectItem, ProjectMember, ProjectMilestone, ProjectTaskSummary } from '../../types/projects';
 import { AssignableUser, LeadAuditEntry } from '../../types/leads';
@@ -179,6 +182,10 @@ export const TaskDetailPage: React.FC = () => {
   // Modals and Drafts state
   const [editModalOpen, setEditModalOpen] = useState(false);
   const [saveTemplateModalOpen, setSaveTemplateModalOpen] = useState(false);
+  const [dueDateModalOpen, setDueDateModalOpen] = useState(false);
+  const [dueDateRequests, setDueDateRequests] = useState<TaskDueDateRequestItem[]>([]);
+  const [dueDateContext, setDueDateContext] = useState<TaskDueDateRequestContext | null>(null);
+  const [reviewingRequestId, setReviewingRequestId] = useState<string | null>(null);
   const [templateName, setTemplateName] = useState('');
   const [templateCategory, setTemplateCategory] = useState('General');
 
@@ -214,19 +221,56 @@ export const TaskDetailPage: React.FC = () => {
     notify.show(type, text);
   };
 
+  const hasPendingDueDateRequest = useMemo(
+    () => dueDateRequests.some((r) => r.status === 'Pending'),
+    [dueDateRequests]
+  );
+
+  const formatDueDateTime = (iso?: string | null) => {
+    if (!iso) return 'No due date';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return 'No due date';
+    const hasTime = d.getHours() !== 0 || d.getMinutes() !== 0;
+    return hasTime
+      ? d.toLocaleString([], { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+      : d.toLocaleDateString();
+  };
+
+  const handleReviewDueDateRequest = async (requestId: string, decision: 'approve' | 'reject') => {
+    const decisionNote =
+      decision === 'reject'
+        ? window.prompt('Optional rejection reason / note for the employee:') ?? undefined
+        : undefined;
+    setReviewingRequestId(requestId);
+    try {
+      await crmApi.reviewTaskDueDateRequest(requestId, { decision, decisionNote });
+      showToast(
+        decision === 'approve'
+          ? 'Due date change approved and task deadline updated.'
+          : 'Due date change request rejected.'
+      );
+      await loadTaskData();
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : 'Failed to review request', 'error');
+    } finally {
+      setReviewingRequestId(null);
+    }
+  };
+
   // Load main task data
   const loadTaskData = useCallback(async () => {
     if (!id) return;
     setLoading(true);
     setError('');
     try {
-      const [taskRes, subRes, timeRes, commRes, auditRes, usersRes] = await Promise.all([
+      const [taskRes, subRes, timeRes, commRes, auditRes, usersRes, dueReqRes] = await Promise.all([
         crmApi.getTask(id),
         crmApi.getTaskSubtasks(id).catch(() => ({ data: [] })),
         crmApi.listTimeLogs({ taskId: id }).catch(() => ({ data: [] })),
         crmApi.getTaskComments(id).catch(() => ({ data: [] })),
         crmApi.getAuditByRecord('task', id).catch(() => ({ data: [] })),
         crmApi.getAssignableUsers().catch(() => ({ data: [] })),
+        crmApi.getTaskDueDateRequests(id).catch(() => ({ data: { items: [], context: null } })),
       ]);
 
       const t = taskRes.data;
@@ -237,6 +281,8 @@ export const TaskDetailPage: React.FC = () => {
       setComments(commRes.data || []);
       setAuditLogs(auditRes.data || []);
       setAssignableUsers(usersRes.data || []);
+      setDueDateRequests(dueReqRes.data?.items || []);
+      setDueDateContext(dueReqRes.data?.context || null);
       setReminderEnabled(Boolean(t.reminderScheduleEnabled));
       setReminderType((t.reminderIntervalType as ReminderIntervalType) || 'hours');
       setReminderValue(Number(t.reminderIntervalValue) > 0 ? Number(t.reminderIntervalValue) : 24);
@@ -894,7 +940,7 @@ export const TaskDetailPage: React.FC = () => {
                 </span>
                 <span className={`font-medium ${isOverdue ? 'font-semibold text-red-600' : 'text-zinc-700'}`}>
                   {task.dueDate
-                    ? `${new Date(task.dueDate).toLocaleDateString()}${isOverdue ? ' (Overdue)' : ''}`
+                    ? `${formatDueDateTime(task.dueDate)}${isOverdue ? ' (Overdue)' : ''}`
                     : 'No due date'}
                 </span>
               </div>
@@ -945,6 +991,23 @@ export const TaskDetailPage: React.FC = () => {
             <button type="button" onClick={() => void loadTaskData()} className={btnIcon} title="Refresh">
               <RefreshIcon sx={{ fontSize: 16 }} />
             </button>
+
+            {!isClient && canWrite && (
+              <button
+                type="button"
+                disabled={hasPendingDueDateRequest}
+                onClick={() => setDueDateModalOpen(true)}
+                className={btnSecondary}
+                title={
+                  hasPendingDueDateRequest
+                    ? 'A due date change request is already pending manager review'
+                    : 'Request a due date and time change'
+                }
+              >
+                <ScheduleIcon sx={{ fontSize: 15 }} />
+                {hasPendingDueDateRequest ? 'Change Requested (Pending)' : 'Request Due Date Change'}
+              </button>
+            )}
 
             {canManageTasks && (
               <button
@@ -1462,6 +1525,124 @@ export const TaskDetailPage: React.FC = () => {
                   </div>
                 )}
               </div>
+
+              {/* Due Date Change Requests & History */}
+              {!isClient && (dueDateRequests.length > 0 || dueDateContext) && (
+                <div className="border-t border-zinc-200 pt-5 mt-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-500 m-0">
+                      Due Date Change Requests &amp; History
+                    </h3>
+                    {dueDateContext && (
+                      <div className="flex flex-wrap items-center gap-2 text-[11px] text-zinc-500">
+                        {dueDateContext.shiftWindow && (
+                          <span className="rounded-md bg-zinc-100 px-2 py-0.5">
+                            Shift: {dueDateContext.shiftWindow}
+                          </span>
+                        )}
+                        {typeof dueDateContext.activeTaskCount === 'number' && (
+                          <span className="rounded-md bg-zinc-100 px-2 py-0.5">
+                            Workload: {dueDateContext.activeTaskCount} active tasks
+                          </span>
+                        )}
+                        {dueDateContext.projectEndDate && (
+                          <span className="rounded-md bg-zinc-100 px-2 py-0.5">
+                            Project Due: {new Date(dueDateContext.projectEndDate).toLocaleDateString()}
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  {dueDateRequests.length === 0 ? (
+                    <p className="m-0 text-xs text-zinc-500">No due date change requests submitted for this task.</p>
+                  ) : (
+                    <div className="flex flex-col gap-2.5">
+                      {dueDateRequests.map((reqItem) => {
+                        const badgeClass =
+                          reqItem.status === 'Approved'
+                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                            : reqItem.status === 'Rejected'
+                            ? 'bg-red-50 text-red-700 border-red-200'
+                            : 'bg-amber-50 text-amber-800 border-amber-200';
+                        return (
+                          <div
+                            key={reqItem._id}
+                            className="rounded-xl border border-zinc-200 bg-zinc-50/70 p-3.5 text-xs"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="flex items-center gap-2">
+                                <span className={`rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase ${badgeClass}`}>
+                                  {reqItem.status}
+                                </span>
+                                <span className="font-semibold text-zinc-900">
+                                  {reqItem.requestedByName || 'Employee'}
+                                </span>
+                                <span className="text-zinc-400">·</span>
+                                <span className="text-zinc-500">
+                                  {reqItem.createdAt ? new Date(reqItem.createdAt).toLocaleString() : ''}
+                                </span>
+                              </div>
+                              {canManageTasks && reqItem.status === 'Pending' && (
+                                <div className="flex items-center gap-2">
+                                  <button
+                                    type="button"
+                                    disabled={reviewingRequestId === reqItem._id}
+                                    onClick={() => void handleReviewDueDateRequest(reqItem._id, 'approve')}
+                                    className="cursor-pointer rounded-lg bg-emerald-600 px-3 py-1 text-[11px] font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+                                  >
+                                    Approve
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={reviewingRequestId === reqItem._id}
+                                    onClick={() => void handleReviewDueDateRequest(reqItem._id, 'reject')}
+                                    className="cursor-pointer rounded-lg border border-red-300 bg-white px-3 py-1 text-[11px] font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
+                                  >
+                                    Reject
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+
+                            <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-2 text-zinc-700">
+                              <div>
+                                <span className="text-zinc-500">Old Deadline: </span>
+                                <span className="font-medium">{formatDueDateTime(reqItem.oldDueDate)}</span>
+                              </div>
+                              <div>
+                                <span className="text-zinc-500">Requested Deadline: </span>
+                                <span className="font-semibold text-zinc-950">
+                                  {formatDueDateTime(reqItem.requestedDueDate)}
+                                </span>
+                              </div>
+                            </div>
+
+                            <p className="mt-2 mb-0 text-zinc-700">
+                              <span className="font-semibold text-zinc-800">Reason: </span>
+                              {reqItem.reason}
+                            </p>
+
+                            {reqItem.contextSnapshot?.afterProjectDeadline && (
+                              <p className="mt-1 mb-0 text-[11px] text-amber-700 font-medium">
+                                ⚠ Requested deadline is after project end date.
+                              </p>
+                            )}
+
+                            {reqItem.status !== 'Pending' && (
+                              <p className="mt-1.5 mb-0 text-[11px] text-zinc-500">
+                                Decision by <strong className="text-zinc-700">{reqItem.reviewedByName || 'Manager'}</strong>
+                                {reqItem.reviewedAt ? ` on ${new Date(reqItem.reviewedAt).toLocaleString()}` : ''}
+                                {reqItem.decisionNote ? ` — "${reqItem.decisionNote}"` : ''}
+                              </p>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           )}
 
@@ -2717,12 +2898,26 @@ export const TaskDetailPage: React.FC = () => {
                 </label>
 
                 <label className="block text-xs font-semibold text-zinc-700">
-                  <span className="mb-1 block">Due Date</span>
+                  <span className="mb-1 block">Due Date &amp; Time</span>
                   <input
-                    type="date"
+                    type="datetime-local"
                     className={fieldClass}
-                    value={draft.dueDate ? draft.dueDate.slice(0, 10) : ''}
-                    onChange={(e) => setDraft({ ...draft, dueDate: e.target.value || null })}
+                    value={
+                      draft.dueDate
+                        ? (() => {
+                            const d = new Date(draft.dueDate);
+                            if (Number.isNaN(d.getTime())) return '';
+                            const pad = (n: number) => String(n).padStart(2, '0');
+                            return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+                          })()
+                        : ''
+                    }
+                    onChange={(e) =>
+                      setDraft({
+                        ...draft,
+                        dueDate: e.target.value ? new Date(e.target.value).toISOString() : null,
+                      })
+                    }
                   />
                 </label>
               </div>
@@ -2852,6 +3047,20 @@ export const TaskDetailPage: React.FC = () => {
             </form>
           </div>
         </div>
+      )}
+      {/* Due Date Change Request Modal */}
+      {dueDateModalOpen && task && (
+        <DueDateChangeModal
+          taskId={task._id}
+          taskTitle={task.title}
+          currentDueDate={task.dueDate}
+          context={dueDateContext}
+          onClose={() => setDueDateModalOpen(false)}
+          onSubmitted={() => {
+            setDueDateModalOpen(false);
+            void loadTaskData();
+          }}
+        />
       )}
     </div>
   );

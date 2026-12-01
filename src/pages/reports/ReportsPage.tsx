@@ -284,7 +284,8 @@ const CoreReportsPage: React.FC<{ onlyTabs?: string[]; onBack?: () => void; back
   initialRep,
 }) => {
   const { user, activeRole } = useAuth();
-  const { showProjects } = useActiveExtension();
+  const { showProjects, isModuleVisible } = useActiveExtension();
+  const activitiesVisible = isModuleVisible('activities');
 
   // Date state (defaults to 1st of current month to today)
   const initialDates = useMemo(() => {
@@ -340,6 +341,8 @@ const CoreReportsPage: React.FC<{ onlyTabs?: string[]; onBack?: () => void; back
       if (!allowed.includes(tab.id)) return false;
       // Project/task/time reports belong to the Project Delivery extension.
       if (!showProjects && PROJECT_REPORT_TABS.has(tab.id)) return false;
+      // CRM 3.69.0: activities hidden by the active extension → no Activity Location report.
+      if (!activitiesVisible && tab.id === 'activity-location') return false;
       if (activeRole === 'client') return true;
       if (tab.requiredPerm === 'canProjects' && !currentPerms.canProjects) return false;
       if (tab.requiredPerm === 'canTime' && !currentPerms.canTime) return false;
@@ -349,7 +352,7 @@ const CoreReportsPage: React.FC<{ onlyTabs?: string[]; onBack?: () => void; back
       }
       return true;
     });
-  }, [activeRole, currentPerms, showProjects, onlyTabs]);
+  }, [activeRole, currentPerms, showProjects, onlyTabs, activitiesVisible]);
 
   // Ensure activeTab is always among visible tabs
   useEffect(() => {

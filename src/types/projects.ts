@@ -132,6 +132,10 @@ export interface ProjectMember {
   designation?: string;
   tenantRole?: string;
   hourlyRate?: number;
+  /** CRM 3.63.0: shift on this project — start "HH:mm", hours, week days (0 = Sunday). */
+  shiftStart?: string;
+  shiftHours?: number;
+  shiftDays?: number[];
   addedAt?: string;
 }
 

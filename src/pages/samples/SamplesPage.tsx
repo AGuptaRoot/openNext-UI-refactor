@@ -106,6 +106,7 @@ export const SamplesPage: React.FC = () => {
     setError('');
     try {
       const response = await crmApi.listSamples({
+        view: 'list', // CRM 3.65.2: only the table's fields
         search: search.trim() || undefined,
         status: statusFilter || undefined,
         page,

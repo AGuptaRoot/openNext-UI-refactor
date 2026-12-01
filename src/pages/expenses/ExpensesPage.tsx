@@ -198,6 +198,7 @@ export const ExpensesPage: React.FC = () => {
     setLoading(true);
     try {
       const response = await crmApi.listExpenses({
+        view: 'list', // CRM 3.65.2: only the table's fields
         search: search || undefined,
         status: status || undefined,
         category: category || undefined,

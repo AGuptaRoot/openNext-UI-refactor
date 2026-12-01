@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import AddIcon from '@mui/icons-material/Add';
 import RefreshIcon from '@mui/icons-material/Refresh';
@@ -28,6 +28,8 @@ import {
 import { ProjectItem, ProjectMilestone } from '../../types/projects';
 import TaskTemplateModal from '../../components/tasks/TaskTemplateModal';
 import RecurringTasksModal from '../../components/tasks/RecurringTasksModal';
+import { OvertimePromptModal } from '../../components/tasks/OvertimePromptModal';
+import type { OvertimePendingData } from '../../types/timeLogs';
 import { TaskKanbanView } from '../../components/tasks/TaskKanbanView';
 import { TaskWorkReportsView } from '../../components/tasks/TaskWorkReportsView';
 import { triggerFileDownload } from '../../utils/fileDownload';
@@ -78,6 +80,30 @@ export const TasksPage: React.FC = () => {
   const [templatesModalOpen, setTemplatesModalOpen] = useState(false);
   const [recurringModalOpen, setRecurringModalOpen] = useState(false);
   const [exportDropdownOpen, setExportDropdownOpen] = useState(false);
+  const [overtimePrompt, setOvertimePrompt] = useState<OvertimePendingData | null>(null);
+  const overtimeParam = searchParams.get('overtime');
+
+  useEffect(() => {
+    if (isClient) return;
+    if (!overtimeParam) return;
+    let active = true;
+    crmApi
+      .getPendingOvertime(overtimeParam === '1' ? undefined : overtimeParam)
+      .then((res) => {
+        if (!active) return;
+        if (res.data?.session) {
+          setOvertimePrompt(res.data);
+        } else if (res.data?.expired) {
+          notify.info('Overtime prompt expired. Your regular shift was closed.');
+        }
+      })
+      .catch(() => {
+        /* ignore if no pending prompt */
+      });
+    return () => {
+      active = false;
+    };
+  }, [overtimeParam, isClient]);
 
   // Filters state
   const [selectedProject, setSelectedProject] = useState(() => searchParams.get('projectId') || '');
@@ -252,13 +278,15 @@ export const TasksPage: React.FC = () => {
   }, [selectedProject]);
 
   // Load tasks list
+  // CRM 3.65.2: the filters of the last load, so the JSON export can ask for the full tasks.
+  const lastQueryRef = useRef<Parameters<typeof crmApi.listTasks>[0] | null>(null);
   const load = useCallback(async () => {
     // The Reports tab loads its own data.
     if (view === 'reports') return;
     setLoading(true);
     setError('');
     try {
-      const response = await crmApi.listTasks({
+      const query: Parameters<typeof crmApi.listTasks>[0] = {
         projectId: selectedProject || undefined,
         milestoneId: selectedMilestone || undefined,
         status: selectedStatus || undefined,
@@ -273,7 +301,10 @@ export const TasksPage: React.FC = () => {
         search: debouncedSearch || undefined,
         page: view === 'list' ? page : 1,
         limit: listLimit,
-      });
+      };
+      lastQueryRef.current = query;
+      // CRM 3.65.2: only the fields the table and board show.
+      const response = await crmApi.listTasks({ ...query, view: 'list' });
       setItems(response.data || []);
       setPagination(view === 'list' ? response.pagination || null : null);
     } catch (reason) {
@@ -365,13 +396,22 @@ export const TasksPage: React.FC = () => {
   };
 
   // Data Export (CSV and JSON)
-  const handleExport = (format: 'csv' | 'json') => {
+  const handleExport = async (format: 'csv' | 'json') => {
     setExportDropdownOpen(false);
     const filename = `tasks-export-${new Date().toISOString().slice(0, 10)}.${format}`;
     if (format === 'json') {
+      // CRM 3.65.2: the list holds only the table's fields — the JSON export reads the same tasks in full.
+      let full = items;
+      if (lastQueryRef.current) {
+        try {
+          full = (await crmApi.listTasks(lastQueryRef.current)).data || items;
+        } catch {
+          full = items;
+        }
+      }
       triggerFileDownload({
         filename,
-        content: JSON.stringify(items, null, 2),
+        content: JSON.stringify(full, null, 2),
         format: 'json',
       });
       showToast('Exported tasks to JSON');
@@ -644,7 +684,7 @@ export const TasksPage: React.FC = () => {
                 <button
                   type="button"
                   data-tour="tasks-export-csv"
-                  onClick={() => handleExport('csv')}
+                  onClick={() => void handleExport('csv')}
                   className="block w-full cursor-pointer border-0 bg-white px-3 py-2 text-left text-sm text-zinc-700 hover:bg-zinc-50"
                 >
                   Export CSV
@@ -652,7 +692,7 @@ export const TasksPage: React.FC = () => {
                 <button
                   type="button"
                   data-tour="tasks-export-json"
-                  onClick={() => handleExport('json')}
+                  onClick={() => void handleExport('json')}
                   className="block w-full cursor-pointer border-0 bg-white px-3 py-2 text-left text-sm text-zinc-700 hover:bg-zinc-50"
                 >
                   Export JSON
@@ -1271,6 +1311,31 @@ export const TasksPage: React.FC = () => {
         }}
         showToast={showToast}
       />
+
+      {/* Employee Overtime Prompt Modal */}
+      {overtimePrompt?.session && (
+        <OvertimePromptModal
+          session={overtimePrompt.session}
+          tasks={overtimePrompt.tasks}
+          onClose={() => {
+            setOvertimePrompt(null);
+            if (searchParams.has('overtime')) {
+              const next = new URLSearchParams(searchParams);
+              next.delete('overtime');
+              setSearchParams(next, { replace: true });
+            }
+          }}
+          onCompleted={() => {
+            setOvertimePrompt(null);
+            if (searchParams.has('overtime')) {
+              const next = new URLSearchParams(searchParams);
+              next.delete('overtime');
+              setSearchParams(next, { replace: true });
+            }
+            void load();
+          }}
+        />
+      )}
     </div>
   );
 };

@@ -178,6 +178,7 @@ export const OpportunitiesPage: React.FC = () => {
         crmApi.listOpportunities({
           page,
           limit: 20,
+          view: 'list', // CRM 3.65.2: only the table's fields
           search: debouncedSearch || undefined,
           stage: filterStage || undefined,
           pipelineId: selectedPipelineId !== 'all' ? selectedPipelineId : undefined,

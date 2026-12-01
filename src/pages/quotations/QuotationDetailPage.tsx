@@ -354,6 +354,10 @@ export const QuotationDetailPage: React.FC = () => {
         throw new Error('A quotation cannot total \u20b90. Set a price on at least one item.');
       }
       if (reviseValidTill && reviseValidTill < reviseToday) throw new Error('Valid Till cannot be before Issue Date.');
+      // CRM 3.64.5: at least 1 day after the issue date, unless the limit is today ("valid today only").
+      if (reviseValidTill && reviseValidTill === reviseToday && reviseRules.validTillMax !== reviseToday) {
+        throw new Error('Valid Till must be at least 1 day after Issue Date (today).');
+      }
       if (reviseValidTill && reviseRules.validTillMax && reviseValidTill > reviseRules.validTillMax) {
         throw new Error(`Valid Till cannot be after ${reviseLimitText}.`);
       }
@@ -1601,7 +1605,7 @@ export const QuotationDetailPage: React.FC = () => {
                 type="date"
                 className="h-9 rounded-lg border border-zinc-200 px-3 text-sm"
                 value={reviseValidTill}
-                min={reviseToday}
+                min={reviseRules.validTillMax === reviseToday ? reviseToday : (() => { const d = new Date(`${reviseToday}T12:00:00`); d.setDate(d.getDate() + 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; })()}
                 max={reviseRules.validTillMax || undefined}
                 onChange={(e) => setReviseValidTill(e.target.value)}
               />

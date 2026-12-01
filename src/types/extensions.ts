@@ -222,6 +222,8 @@ export interface ActiveExtensionInfo {
   hiddenModules: string[];
   /** CRM 3.43.0: core Settings tab ids this extension leaves out (e.g. "users"). */
   hiddenSettingsTabs?: string[];
+  /** CRM 3.72.0: record page tabs / sections this extension leaves out ("client.documents", "lead.documents"…). */
+  hiddenRecordTabs?: string[];
   /** Which documents a won opportunity can be converted into. */
   conversions: {
     salesOrder: boolean;
@@ -396,6 +398,7 @@ export const CORE_MODULE_LABELS: Record<string, string> = {
   tasks: 'Tasks',
   'time-logs': 'Time Logs',
   tickets: 'Support Tickets',
+  activities: 'Activities',
   audit: 'Audit History',
   settings: 'Settings',
 };
@@ -419,6 +422,9 @@ export function normalizeActiveExtension(raw: unknown): ActiveExtensionInfo {
     hiddenModules: hidden,
     hiddenSettingsTabs: Array.isArray(source.hiddenSettingsTabs)
       ? source.hiddenSettingsTabs.map((id) => String(id || '').trim().toLowerCase()).filter(Boolean)
+      : [],
+    hiddenRecordTabs: Array.isArray(source.hiddenRecordTabs)
+      ? source.hiddenRecordTabs.map((id) => String(id || '').trim().toLowerCase()).filter(Boolean)
       : [],
     conversions: {
       salesOrder: Boolean(conversions.salesOrder),

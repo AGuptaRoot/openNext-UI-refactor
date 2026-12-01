@@ -1,4 +1,5 @@
 import React from 'react';
+import { useActiveExtension } from '../../hooks/useActiveExtension';
 import {
   AlertTriangle,
   Bell,
@@ -75,6 +76,7 @@ export const LeadListView: React.FC<LeadListViewProps> = ({
   canConvert = false,
   canAssignOthers = true,
 }) => {
+  const activitiesVisible = useActiveExtension().isModuleVisible('activities');
   const [bulkAssignUser, setBulkAssignUser] = React.useState('');
   const [bulkStage, setBulkStage] = React.useState('');
   const [bulkWorking, setBulkWorking] = React.useState(false);
@@ -183,6 +185,8 @@ export const LeadListView: React.FC<LeadListViewProps> = ({
 
   /** Scheduled activities that passed their due time without being completed. */
   const getMissedActivityBadge = (lead: LeadItem) => {
+    // CRM 3.69.0: no missed-activity badge while the active extension hides activities.
+    if (!activitiesVisible) return null;
     const missed = lead.missedActivities;
     if (!missed?.hasMissed || !missed.count) return null;
     return (

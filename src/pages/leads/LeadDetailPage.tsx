@@ -252,6 +252,10 @@ export const LeadDetailPage: React.FC = () => {
   // The active extension may hide Opportunities: no Create Opportunity, Interested or open-deal links
   // then (quotations are made from the lead; the server refuses new opportunities too).
   const opportunitiesVisible = isModuleVisible('opportunities');
+  // CRM 3.69.0: the active extension may hide activities (no Activities tab; old ones stay on the server).
+  const activitiesVisible = isModuleVisible('activities');
+  const { extension: activeExtensionInfo } = useActiveExtension();
+  const leadDocumentsVisible = !(activeExtensionInfo.hiddenRecordTabs || []).includes('lead.documents');
   const {
     leadTabsForRequestType,
     createFieldsForRequestType,
@@ -725,12 +729,12 @@ export const LeadDetailPage: React.FC = () => {
   // Load Tab Resources on Tab Change
   useEffect(() => {
     if (!id) return;
-    if (activeTab === 'activities') {
+    if (activeTab === 'activities' && activitiesVisible) {
       crmApi.getLeadEvents(id).then(res => setEvents(res.data || [])).catch(() => setEvents([]));
       setActivityForm((prev) => ({ ...prev, eventDate: toLocalDateTimeInputValue() }));
     } else if (activeTab === 'notes') {
       crmApi.getLeadNotes(id).then((res) => setLeadNotes(res.data || [])).catch(() => undefined);
-    } else if (activeTab === 'details') {
+    } else if (activeTab === 'details' && leadDocumentsVisible) {
       crmApi.getLeadAttachments(id).then(res => setAttachments(res.data || [])).catch(() => setAttachments([]));
     } else if (activeTab === 'audit') {
       setAuditError('');
@@ -1052,7 +1056,9 @@ export const LeadDetailPage: React.FC = () => {
   // A ?tab=samples link while the active extension hides Samples
   useEffect(() => {
     if (activeTab === 'samples' && !samplesModuleVisible) setActiveTab('details');
-  }, [activeTab, samplesModuleVisible]);
+    // A ?tab=activities link while the active extension hides activities
+    if (activeTab === 'activities' && !activitiesVisible) setActiveTab('details');
+  }, [activeTab, samplesModuleVisible, activitiesVisible]);
 
   useEffect(() => {
     if (
@@ -1941,6 +1947,9 @@ export const LeadDetailPage: React.FC = () => {
                     Confirmed. Never converts the lead. */}
                 {id && (
                   <LeadPortalAccessButton
+                    // CRM 3.70.0: asked again when the stage changes (a lead that becomes ready moves on and may
+                    // now get portal access).
+                    key={`${id}:${lead.stage || ''}`}
                     leadId={id}
                     leadEmail={lead.email}
                     leadName={lead.company || lead.name}
@@ -2106,14 +2115,16 @@ export const LeadDetailPage: React.FC = () => {
               Commercial Requirement
             </button>
           )}
-          <button
-            type="button"
-            data-tour="leads-tab-activities"
-            onClick={() => setActiveTab('activities')}
-            className={tabClass('activities')}
-          >
-            Activities
-          </button>
+          {activitiesVisible && (
+            <button
+              type="button"
+              data-tour="leads-tab-activities"
+              onClick={() => setActiveTab('activities')}
+              className={tabClass('activities')}
+            >
+              Activities
+            </button>
+          )}
           <button
             type="button"
             data-tour="leads-tab-notes"
@@ -2261,10 +2272,12 @@ export const LeadDetailPage: React.FC = () => {
                     <span className="text-[11px] text-zinc-400 block font-medium">Priority</span>
                     <strong className="text-zinc-900 font-bold mt-0.5 block">{detailsForm.priority || '—'}</strong>
                   </div>
-                  <div className="p-2.5 bg-zinc-50 border border-zinc-200 rounded">
-                    <span className="text-[11px] text-zinc-400 block font-medium">Next Follow-up</span>
-                    <strong className="text-zinc-900 font-bold mt-0.5 block">{detailsForm.nextFollowUp || '—'}</strong>
-                  </div>
+                  {activitiesVisible && (
+                    <div className="p-2.5 bg-zinc-50 border border-zinc-200 rounded">
+                      <span className="text-[11px] text-zinc-400 block font-medium">Next Follow-up</span>
+                      <strong className="text-zinc-900 font-bold mt-0.5 block">{detailsForm.nextFollowUp || '—'}</strong>
+                    </div>
+                  )}
                   <div className="p-2.5 bg-zinc-50 border border-zinc-200 rounded">
                     <span className="text-[11px] text-zinc-400 block font-medium">Lead Type</span>
                     <strong className="text-zinc-900 font-bold mt-0.5 block">{detailsForm.leadType || '—'}</strong>
@@ -2558,15 +2571,18 @@ export const LeadDetailPage: React.FC = () => {
                       ))}
                     </select>
                   </div>
-                  <div>
-                    <label className="block text-xs font-medium text-zinc-700 mb-1">Next follow-up date</label>
-                    <input
-                      type="date"
-                      value={detailsForm.nextFollowUp}
-                      onChange={(e) => setDetailsForm({ ...detailsForm, nextFollowUp: e.target.value })}
-                      className="w-full px-3 py-2 text-xs border border-zinc-200 rounded focus:border-zinc-950 focus:outline-none"
-                    />
-                  </div>
+                  {/* CRM 3.71.0: follow-ups belong to activities (hidden by some extensions). */}
+                  {activitiesVisible && (
+                    <div>
+                      <label className="block text-xs font-medium text-zinc-700 mb-1">Next follow-up date</label>
+                      <input
+                        type="date"
+                        value={detailsForm.nextFollowUp}
+                        onChange={(e) => setDetailsForm({ ...detailsForm, nextFollowUp: e.target.value })}
+                        className="w-full px-3 py-2 text-xs border border-zinc-200 rounded focus:border-zinc-950 focus:outline-none"
+                      />
+                    </div>
+                  )}
                   <div className="md:col-span-2">
                     <label className="block text-xs font-medium text-zinc-700 mb-1">Lead title</label>
                     <input
@@ -2925,6 +2941,8 @@ export const LeadDetailPage: React.FC = () => {
               </div>
 
               {/* Documents & Collateral */}
+              {/* CRM 3.72.0: not when the active extension hides lead documents (manifest hiddenRecordTabs). */}
+              {leadDocumentsVisible && (
               <div className="bg-white border border-zinc-300 rounded-lg p-6">
                 <div className="flex items-center justify-between mb-1">
                   <h3 className="text-sm font-bold text-zinc-950">Documents & Attachments</h3>
@@ -3164,6 +3182,7 @@ export const LeadDetailPage: React.FC = () => {
                   </div>
                 )}
               </div>
+              )}
 
               {/* Submit Buttons */}
               <div className="flex items-center justify-end gap-3 pt-2">

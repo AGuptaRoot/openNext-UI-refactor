@@ -237,6 +237,7 @@ export const TimeLogsPage: React.FC = () => {
     setLoading(true);
     try {
       const response = await crmApi.listTimeLogs({
+        view: 'list', // CRM 3.65.3: only the fields the page uses
         search: search || undefined,
         projectId: projectId || undefined,
         userId: userId || undefined,

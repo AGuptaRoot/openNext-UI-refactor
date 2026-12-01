@@ -188,6 +188,7 @@ export const ProjectsPage: React.FC = () => {
         crmApi.listProjects({
           page: viewMode === 'kanban' ? 1 : page,
           limit: viewMode === 'kanban' ? 200 : 20,
+          view: 'list', // CRM 3.65.2: only the fields the table and board show
           search: debouncedSearch || undefined,
           status: filterStatus || undefined,
           priority: filterPriority || undefined,
@@ -202,7 +203,7 @@ export const ProjectsPage: React.FC = () => {
             ? true
             : false,
         }),
-        crmApi.listProjects({ limit: 500, isDropped: false, isArchived: false }),
+        crmApi.listProjects({ limit: 500, isDropped: false, isArchived: false, view: 'list' }),
       ]);
       setItems(listRes.data || []);
       setPagination(listRes.pagination || null);

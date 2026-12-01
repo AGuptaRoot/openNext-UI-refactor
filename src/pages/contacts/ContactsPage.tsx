@@ -57,6 +57,7 @@ export const ContactsPage: React.FC = () => {
       const res = await crmApi.listContacts({
         page,
         limit: PAGE_SIZE,
+        view: 'list', // CRM 3.65.2: only the table's fields
         search: debouncedSearch || undefined,
       });
       setContacts(Array.isArray(res.data) ? res.data : []);

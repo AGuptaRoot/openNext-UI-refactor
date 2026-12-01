@@ -127,6 +127,7 @@ export const ClientsPage: React.FC = () => {
       const res = await crmApi.listClients({
         page,
         limit: 20,
+        view: 'list', // CRM 3.65.2: only the table's fields
         search: debouncedSearch || undefined,
         category: filterCategory || undefined,
         tag: filterTag || undefined,

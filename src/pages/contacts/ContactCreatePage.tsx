@@ -89,7 +89,9 @@ export const ContactCreatePage: React.FC = () => {
       setError('You do not have permission to create contacts.');
       return;
     }
-    const validationError = validateContactForm(values);
+    // CRM 3.64.1: a new contact from this page needs email, mobile, company name and job title (PAN optional,
+    // format checked) — the same rules as Create Invoice from Scratch. The server checks them too (requireAll).
+    const validationError = validateContactForm(values, { requireReachability: true, requireJobTitle: true });
     if (validationError) {
       setError(validationError);
       return;
@@ -100,6 +102,7 @@ export const ContactCreatePage: React.FC = () => {
     try {
       const created = await crmApi.createContact({
         ...contactFormToInput(values),
+        requireAll: true,
         allowDuplicate: allowDuplicate || undefined,
         confirmDifferentCompany: confirmDifferentCompany || undefined,
       });
@@ -330,6 +333,8 @@ export const ContactCreatePage: React.FC = () => {
             disabled={saving}
             onFieldBlur={(vals) => void checkValues(vals)}
             onUploadError={setError}
+            requireReachability
+            requireJobTitle
             tourPrefix="contacts-create"
           />
         </section>

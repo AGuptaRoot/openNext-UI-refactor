@@ -47,11 +47,15 @@ export interface PersonContactInput {
   jobTitle?: string;
   /** Skip duplicate detection on the server (explicit override only). */
   allowDuplicate?: boolean;
+  /** CRM 3.64.1: the full rules (email, mobile, company name, job title) — Contacts page and the guided invoice. */
+  requireAll?: boolean;
   /** Explicitly confirmed creation when company differs but contact info matches. */
   confirmDifferentCompany?: boolean;
 }
 
 export interface PersonContactQueryParams {
+  /** CRM 3.65.2: 'list' = only the fields the list page's table shows. */
+  view?: 'list';
   page?: number;
   limit?: number;
   search?: string;

@@ -576,9 +576,9 @@ export const TaskCreatePage: React.FC = () => {
               </label>
 
               <label>
-                <span className={labelClass}>Due Date</span>
+                <span className={labelClass}>Due Date &amp; Time</span>
                 <input
-                  type="date"
+                  type="datetime-local"
                   className={fieldClass}
                   value={form.dueDate || ''}
                   onChange={(e) => update('dueDate', e.target.value)}

@@ -27,6 +27,7 @@ import {
 } from './pages/projects';
 import { TasksPage, TaskCreatePage, TaskDetailPage, EmployeeWorkReportPage } from './pages/tasks';
 import { TimeLogsPage } from './pages/time-logs';
+import { AlertsPage } from './pages/alerts/AlertsPage';
 import { ExpensesPage, ExpenseCreatePage, ExpenseDetailPage } from './pages/expenses';
 import {
   QuotationsPage,
@@ -44,6 +45,7 @@ import {
   InvoiceTemplatesPage,
   InvoiceTemplateCreatePage,
 } from './pages/invoices';
+import { GuidedInvoicePage } from './pages/invoices/GuidedInvoicePage';
 import { PaymentsPage, PaymentCreatePage, PaymentDetailPage } from './pages/payments';
 import { CashBookPage } from './pages/cashbook/CashBookPage';
 import { ReconciliationPage } from './pages/reconciliation/ReconciliationPage';
@@ -218,6 +220,7 @@ export const App: React.FC<AppProps> = ({ router = 'hash', initialPath = '/' }) 
               <Route path="/tasks/:id" element={<Guarded><TaskDetailPage /></Guarded>} />
 
               <Route path="/time-logs" element={<Guarded><TimeLogsPage /></Guarded>} />
+              <Route path="/alerts" element={<Guarded><AlertsPage /></Guarded>} />
 
               <Route path="/expenses" element={<Guarded><ExpensesPage /></Guarded>} />
               <Route path="/expenses/create" element={<Guarded><ExpenseCreatePage /></Guarded>} />
@@ -232,6 +235,8 @@ export const App: React.FC<AppProps> = ({ router = 'hash', initialPath = '/' }) 
 
               <Route path="/invoices" element={<Guarded><InvoicesPage /></Guarded>} />
               <Route path="/invoices/create" element={<Guarded><InvoiceCreatePage /></Guarded>} />
+              <Route path="/invoices/from-scratch" element={<Guarded><GuidedInvoicePage /></Guarded>} />
+              <Route path="/quotations/from-scratch" element={<Guarded><GuidedInvoicePage mode="quotation" /></Guarded>} />
               <Route path="/invoices/:id/edit" element={<Guarded><InvoiceEditPage /></Guarded>} />
               <Route path="/invoices/:id" element={<Guarded><InvoiceDetailPage /></Guarded>} />
               <Route path="/invoice-templates" element={<Guarded><InvoiceTemplatesPage /></Guarded>} />

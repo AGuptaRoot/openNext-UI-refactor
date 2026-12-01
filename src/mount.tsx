@@ -3,6 +3,7 @@ import ReactDOM from 'react-dom/client';
 
 import { App } from './App';
 import { crmPathForMount, EXTENSION_SEGMENT } from './utils/extensionPageRoute';
+import { takeOpenLinkFromUrl } from './utils/webPush';
 // Imported twice on purpose: the plain import makes Vite emit a real
 // stylesheet for `manifest.styles` (which the host scopes), and the `?inline`
 // copy is the fallback injected when that scoping did not apply.
@@ -144,7 +145,7 @@ export async function mount(el: HTMLElement, ctx: PluginMountContext) {
   activeRoot = root;
   root.render(
     <React.StrictMode>
-      <App router="memory" initialPath={routeForPage(ctx?.pageId)} />
+      <App router="memory" initialPath={takeOpenLinkFromUrl() || routeForPage(ctx?.pageId)} />
     </React.StrictMode>
   );
 

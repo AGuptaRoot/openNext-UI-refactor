@@ -6,6 +6,7 @@ import RefreshIcon from '@mui/icons-material/Refresh';
 import PhotoCameraOutlinedIcon from '@mui/icons-material/PhotoCameraOutlined';
 
 import { useAuth } from '../../context/AuthContext';
+import { useActiveExtension } from '../../hooks/useActiveExtension';
 import { useDialog } from '../../context/DialogContext';
 import { crmApi } from '../../services/api';
 import {
@@ -79,6 +80,9 @@ export const LeadsPage: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const { activeRole, isClient, isAdmin, hasPermission, user } = useAuth();
   const { confirm } = useDialog();
+  // CRM 3.69.0: the active extension may hide activities — no Activity view then.
+  const { isModuleVisible } = useActiveExtension();
+  const activitiesVisible = isModuleVisible('activities');
   const canWrite = hasPermission('crm.leads.write') && !isClient;
   const canDelete = hasPermission('crm.leads.delete') && !isClient;
   const canConvert = hasPermission('crm.leads.convert') && !isClient;
@@ -278,6 +282,7 @@ export const LeadsPage: React.FC = () => {
       const res = await crmApi.getLeads({
         page: currentView === 'list' ? page : 1,
         limit: currentView === 'list' ? 10 : 500,
+        // CRM 3.65.1: view=list → the server sends only the table's fields (the detail page loads the whole lead).
         view: currentView,
         stage: currentView === 'kanban' ? undefined : (filterStage || undefined),
         status: filterStatus || undefined,
@@ -364,7 +369,13 @@ export const LeadsPage: React.FC = () => {
     loadLeads();
   }, [loadLeads]);
 
+  // A saved / toured Activity view while activities are hidden opens the list.
+  useEffect(() => {
+    if (!activitiesVisible && currentView === 'activity') setCurrentView('list');
+  }, [activitiesVisible, currentView]);
+
   const handleSwitchView = (v: ViewMode) => {
+    if (v === 'activity' && !activitiesVisible) v = 'list';
     setCurrentView(v);
     try {
       sessionStorage.setItem('crm-leads-view', v);
@@ -754,20 +765,22 @@ export const LeadsPage: React.FC = () => {
           </span>
         </button>
 
-        <button
-          type="button"
-          data-tour="leads-tab-activity"
-          onClick={() => handleSwitchView('activity')}
-          className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer border ${
-            currentView === 'activity'
-              ? 'bg-zinc-950 text-white border-zinc-950'
-              : 'bg-transparent text-zinc-600 border-transparent hover:text-zinc-950'
-          }`}
-        >
-          <span className="inline-flex items-center gap-1.5">
-            <CalendarCheck2 className="h-4 w-4 shrink-0" aria-hidden /> Activity
-          </span>
-        </button>
+        {activitiesVisible && (
+          <button
+            type="button"
+            data-tour="leads-tab-activity"
+            onClick={() => handleSwitchView('activity')}
+            className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer border ${
+              currentView === 'activity'
+                ? 'bg-zinc-950 text-white border-zinc-950'
+                : 'bg-transparent text-zinc-600 border-transparent hover:text-zinc-950'
+            }`}
+          >
+            <span className="inline-flex items-center gap-1.5">
+              <CalendarCheck2 className="h-4 w-4 shrink-0" aria-hidden /> Activity
+            </span>
+          </button>
+        )}
 
         <button
           type="button"
@@ -1056,7 +1069,7 @@ export const LeadsPage: React.FC = () => {
       ) : null}
 
       {/* 4. Main View Content */}
-      {currentView === 'activity' ? (
+      {currentView === 'activity' && activitiesVisible ? (
         <LeadActivityView assignableUsers={assignableUsers} />
       ) : loading && leads.length === 0 ? (
         <div className="bg-white border border-zinc-300 rounded-xl p-12 text-center text-xs text-zinc-500 animate-pulse">
@@ -1131,6 +1144,7 @@ export const LeadsPage: React.FC = () => {
         onDelete={handleDeleteLead}
         pipelineStages={pipelineStages}
         leadStatuses={leadStatuses}
+        showActivities={activitiesVisible}
         assignableUsers={assignableUsers}
         canWrite={canWrite}
         canDelete={canDelete}

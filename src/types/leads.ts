@@ -735,6 +735,12 @@ export interface SalesFlowConfig {
   completeOpportunitiesOnConversion?: boolean;
   clientQuotationStartsWithLead?: boolean;
   bookingAfterAdvance?: boolean;
+  /** CRM 3.64.0: staff may confirm a sale for the client (accept the quotation; audited). */
+  staffConfirmedSale?: boolean;
+  /** CRM 3.64.0: Invoices → "Create Invoice from Scratch" (the extension's steps between client/contact and pricing). */
+  guidedInvoice?: GuidedInvoiceConfig | null;
+  /** CRM 3.67.0: the extension's own sections on Lead Create (e.g. travellers and requirement forms). */
+  leadCreateExtras?: LeadCreateExtrasConfig | null;
   /** CRM 3.34.0: a Won (or converted) lead is read-only. */
   lockWonLead?: boolean;
   /** GST suite (CRM 3.53.0): the optional preferred payment method on proformas / invoices. */
@@ -811,6 +817,20 @@ export interface QuotationDateRules {
   /** Valid Till cannot be later, e.g. a travel quotation's Travel Start Date. */
   validTillMax?: string;
   validTillMaxLabel?: string;
+}
+
+/** CRM 3.67.0 — salesFlow.leadCreateExtras as Lead Create sees it. Empty requestTypeKey = every request type. */
+export interface LeadCreateExtrasConfig {
+  slot: string;
+  requestTypeKey?: string;
+  title?: string;
+}
+
+/** CRM 3.64.0 — salesFlow.guidedInvoice as the pages see it. */
+export interface GuidedInvoiceConfig {
+  label: string;
+  title?: string;
+  steps: Array<{ id: string; title: string; slot: string }>;
 }
 
 export interface QuotationPrefill {

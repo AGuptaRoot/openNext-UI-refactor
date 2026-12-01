@@ -184,7 +184,11 @@ export const ClientDetailPage: React.FC = () => {
    * (e.g. Project Delivery). When the active extension hides a module, its tab,
    * KPI tile and shortcut disappear here too, whatever the user's permissions.
    */
-  const { isModuleVisible } = useActiveExtension();
+  const { isModuleVisible, extension: activeExtensionInfo } = useActiveExtension();
+  // CRM 3.72.0: tabs the active extension leaves out of the client page (manifest hiddenRecordTabs).
+  const hiddenRecordTabs = new Set(activeExtensionInfo.hiddenRecordTabs || []);
+  const showAddressesTab = !hiddenRecordTabs.has('client.addresses');
+  const showDocumentsTab = !hiddenRecordTabs.has('client.documents');
   const canProjects = hasPermission('crm.projects.read') && isModuleVisible('projects');
   const canTasks = hasPermission('crm.tasks.read') && isModuleVisible('tasks');
   const canFinance = hasPermission('crm.finance.read');
@@ -739,7 +743,8 @@ export const ClientDetailPage: React.FC = () => {
         email: editEmail.trim() || undefined,
         phone: editPhone.trim() || undefined,
         website,
-        avatarUrl: editAvatar.trim() || undefined,
+        // '' clears the photo (Remove).
+        avatarUrl: editAvatar.trim(),
         avatarColor: editAvatarColor || DEFAULT_CLIENT_AVATAR_COLOR,
         status: editStatus,
         category: editCategory || undefined,
@@ -995,10 +1000,16 @@ export const ClientDetailPage: React.FC = () => {
   // A tab of a module the active extension hides (e.g. ?tab=projects from an old link) falls back to Overview.
   // Declared before the early returns below so the hook order never changes.
   useEffect(() => {
-    if ((tab === 'projects' && !canProjects) || (tab === 'tasks' && !canTasks) || (tab === 'time-logs' && !canTime)) {
+    if (
+      (tab === 'projects' && !canProjects) ||
+      (tab === 'tasks' && !canTasks) ||
+      (tab === 'time-logs' && !canTime) ||
+      (tab === 'addresses' && !showAddressesTab) ||
+      (tab === 'documents' && !showDocumentsTab)
+    ) {
       setTab('overview');
     }
-  }, [tab, canProjects, canTasks, canTime]);
+  }, [tab, canProjects, canTasks, canTime, showAddressesTab, showDocumentsTab]);
 
   if (loading) {
     return <div className="py-16 text-center text-sm text-zinc-500 animate-pulse">Loading client…</div>;
@@ -1047,10 +1058,10 @@ export const ClientDetailPage: React.FC = () => {
     [
       { id: 'overview', label: 'Overview' },
       { id: 'contacts', label: 'Contact' },
-      { id: 'addresses', label: 'Addresses' },
+      { id: 'addresses', label: 'Addresses', show: showAddressesTab },
       { id: 'notes', label: `Notes (${notes.length})` },
       { id: 'timeline', label: 'Timeline' },
-      { id: 'documents', label: 'Documents' },
+      { id: 'documents', label: 'Documents', show: showDocumentsTab },
       { id: 'portal', label: 'Portal' },
       { id: 'projects', label: 'Projects', show: canProjects },
       { id: 'tasks', label: 'Tasks', show: canTasks },
@@ -1059,7 +1070,8 @@ export const ClientDetailPage: React.FC = () => {
       { id: 'invoices', label: 'Invoices', show: canFinance },
       { id: 'finance', label: 'Payments', show: canPayments },
       { id: 'tickets', label: 'Tickets', show: canTickets },
-      { id: 'health', label: 'Health' },
+      // CRM 3.64.13: the Health tab is not shown on the client page any more.
+      { id: 'health', label: 'Health', show: false },
       { id: 'audit', label: 'Audit', show: canAudit },
       ...declTabs.map((t) => ({
         id: `decl_${t.id}`,
@@ -1464,7 +1476,17 @@ export const ClientDetailPage: React.FC = () => {
                 </label>
                 <label className="flex flex-col gap-1">
                   <span className="text-[11px] font-semibold uppercase text-zinc-500">Avatar / photo</span>
-                  <input className={fieldClass} value={editAvatar} disabled={!canWrite} onChange={(e) => setEditAvatar(e.target.value)} placeholder="Image URL" />
+                  {/* CRM 3.71.0: images are uploaded (stored in S3) — a typed link to another website is not accepted. */}
+                  {editAvatar ? (
+                    <div className="flex items-center gap-2">
+                      <img src={resolveClientMediaUrl(editAvatar)} alt="" className="h-10 w-10 rounded-full border border-zinc-200 object-cover" />
+                      {canWrite ? (
+                        <button type="button" className="text-[11px] font-semibold text-zinc-600 hover:underline bg-transparent border-none cursor-pointer" onClick={() => setEditAvatar('')}>
+                          Remove
+                        </button>
+                      ) : null}
+                    </div>
+                  ) : null}
                   {canWrite ? (
                     <DocumentUploadControl
                       className="mt-1"
@@ -2162,7 +2184,8 @@ export const ClientDetailPage: React.FC = () => {
 
       {tab === 'timeline' && (
         <div className="flex flex-col gap-4">
-          {canWrite && (
+          {/* CRM 3.69.0: no new activity while the active extension hides activities (the timeline stays). */}
+          {canWrite && isModuleVisible('activities') && (
             <div className="bg-white border border-zinc-300 rounded-xl p-4 grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">
               <input className={fieldClass} placeholder="Activity title" value={eventTitle} onChange={(e) => setEventTitle(e.target.value)} />
               <select className={fieldClass} value={eventType} onChange={(e) => setEventType(e.target.value)}>

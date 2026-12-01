@@ -33,6 +33,66 @@ export interface ExtensionMountProps {
   className?: string;
   /** CRM 3.34.0: the record is locked (e.g. a Won lead): ctx.can() answers false for write-like rights. */
   readOnly?: boolean;
+  /** CRM 3.64.0: a step of the guided invoice page (ctx.wizard). */
+  wizard?: ExtensionWizardApi;
+  /** CRM 3.67.0: the extension's own sections on a create page (ctx.createForm). */
+  createForm?: ExtensionCreateFormApi;
+}
+
+/**
+ * CRM 3.67.0 — ctx.createForm: the extension's own sections on Lead Create (salesFlow.leadCreateExtras).
+ * The page keeps one draft for them ({ ref, ... }); nothing is saved until Create. On Create the page asks the
+ * extension's onBeforeSave check, then the server check (errors stop; warnings ask "create anyway?"), creates
+ * the lead and lets the extension save its draft on the new lead.
+ */
+export interface ExtensionCreateFormApi {
+  record: 'lead';
+  /** The page's declared-field values of this extension right now (a copy). */
+  getValues: () => Record<string, unknown>;
+  /** Called when those values change. Returns an unsubscribe function. */
+  onValuesChange: (callback: (values: Record<string, unknown>) => void) => () => void;
+  /** What the CRM form chose so far (e.g. a person / family lead). */
+  getContext: () => { isPersonLead: boolean; leadType: string };
+  /** The extension's draft, a copy. */
+  getDraft: () => Record<string, unknown>;
+  /** Merge parts into the draft (`ref` is kept). */
+  setDraft: (patch: Record<string, unknown>) => void;
+  /** Checked when Create is clicked, before anything is saved: an error text stops Create. The last one counts. */
+  onBeforeSave: (check: () => Promise<string | null> | string | null) => void;
+  /**
+   * CRM 3.68.0: called once after the lead is created and the extension's commit answered (also when it was only
+   * partly saved): { leadId, ok, result } — `result` is the extension's own commit answer, unread by the CRM. The page
+   * waits for it (at most 2 minutes) before opening the lead; a returned text is shown as a warning. The last one counts.
+   */
+  onAfterSave: (callback: (saved: ExtensionCreateFormSaved) => Promise<string | null | void> | string | null | void) => void;
+}
+
+export interface ExtensionCreateFormSaved {
+  leadId: string;
+  ok: boolean;
+  result: Record<string, unknown>;
+}
+
+/**
+ * CRM 3.64.0 — ctx.wizard: the extension's step of "Create Invoice from Scratch". The page keeps one draft
+ * for all the extension's steps ({ ref, <stepId>: data }); nothing is saved until the last step.
+ */
+export interface ExtensionWizardApi {
+  stepId: string;
+  /** The whole draft (every extension step), a copy. */
+  getDraft: () => Record<string, unknown>;
+  /** This step's data (replaces it). */
+  setStepData: (data: unknown) => void;
+  /** Checked on Next: return an error text to stay on the step, or null. The last one registered counts. */
+  onBeforeNext: (check: () => Promise<string | null> | string | null) => void;
+  /**
+   * CRM 3.64.4: what the CRM steps chose so far. `client` is the existing client picked in step 1 (null for a new
+   * client) — an extension may fill its steps from that client's saved data. CRM 3.64.10: `purpose` is 'invoice'
+   * (Create Invoice from Scratch) or 'quotation' (Create Quotation from Scratch).
+   */
+  getContext?: () => { client: { id: string; name: string } | null; purpose?: 'invoice' | 'quotation' };
+  /** CRM 3.64.4: merge several parts of the draft at once (e.g. fill every step from a saved record). `ref` is kept. */
+  setDraft?: (patch: Record<string, unknown>) => void;
 }
 
 /** Rights that change data: refused inside a read-only (locked) record view. */
@@ -103,6 +163,10 @@ export interface ExtensionMountContext {
   query: Record<string, string>;
   /** Called when the query parameters change (e.g. after ctx.navigate to the same page). Returns an unsubscribe function. */
   onQueryChange: (callback: (query: Record<string, string>) => void) => () => void;
+  /** CRM 3.64.0: only inside a step of the guided invoice page. */
+  wizard?: ExtensionWizardApi;
+  /** CRM 3.67.0: only inside the extension's sections of a create page. */
+  createForm?: ExtensionCreateFormApi;
 }
 
 export interface FieldsFormOptions {
@@ -171,6 +235,16 @@ function parseQuery(search: string): Record<string, string> {
   return out;
 }
 
+/**
+ * CRM 3.65.0 — the extension's settings, kept for 60 s per extension version, so opening the next tab or page
+ * does not wait for GET /_settings again. Saving settings (EXTENSION_SETTINGS_CHANGED) forgets them.
+ */
+const SETTINGS_TTL_MS = 60000;
+const settingsCache = new Map<string, { at: number; value: Promise<Record<string, unknown>> }>();
+if (typeof window !== 'undefined') {
+  window.addEventListener(EXTENSION_SETTINGS_CHANGED, () => settingsCache.clear());
+}
+
 /** Global module cache keyed by `${extension.id}@${extension.version}` */
 const moduleCache = new Map<string, Promise<any>>();
 
@@ -197,7 +271,13 @@ export const ExtensionMount: React.FC<ExtensionMountProps> = ({
   record = null,
   className = '',
   readOnly = false,
+  wizard,
+  createForm,
 }) => {
+  const wizardRef = useRef(wizard);
+  wizardRef.current = wizard;
+  const createFormRef = useRef(createForm);
+  createFormRef.current = createForm;
   const { extension, ui, backend, canUse } = useActiveExtension();
   const canUseRef = useRef(canUse);
   canUseRef.current = canUse;
@@ -384,13 +464,21 @@ export const ExtensionMount: React.FC<ExtensionMountProps> = ({
     const mountPromise = (async () => {
       // Fetch settings asynchronously, fallback to empty object
       let settingsObj: Record<string, unknown> = {};
-      try {
-        if (scopedBase) {
-          settingsObj = await makeApiRequest<Record<string, unknown>>('GET', '/_settings');
-        } else {
+      const settingsKey = `${styleKey}|${scopedBase || 'data'}`;
+      const hit = settingsCache.get(settingsKey);
+      let pending = hit && Date.now() - hit.at < SETTINGS_TTL_MS ? hit.value : null;
+      if (!pending) {
+        pending = (async () => {
+          if (scopedBase) return makeApiRequest<Record<string, unknown>>('GET', '/_settings');
           const res = await extensionDataApi.getSettings();
-          settingsObj = res.values || {};
-        }
+          return res.values || {};
+        })();
+        settingsCache.set(settingsKey, { at: Date.now(), value: pending });
+        // A failed read is not kept: the next mount asks again.
+        pending.catch(() => settingsCache.delete(settingsKey));
+      }
+      try {
+        settingsObj = { ...((await pending) || {}) };
       } catch {
         settingsObj = {};
       }
@@ -437,6 +525,8 @@ export const ExtensionMount: React.FC<ExtensionMountProps> = ({
           patch: <T = unknown>(p: string, b?: unknown) => makeApiRequest<T>('PATCH', p, b),
           del: <T = unknown>(p: string) => makeApiRequest<T>('DELETE', p),
         },
+        ...(wizardRef.current ? { wizard: wizardRef.current } : {}),
+        ...(createFormRef.current ? { createForm: createFormRef.current } : {}),
         navigate: safeNavigate,
         toast: triggerToast,
         recordChanged: () => {

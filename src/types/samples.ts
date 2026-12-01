@@ -105,6 +105,8 @@ export interface SampleCreateInput {
 }
 
 export interface SampleQueryParams {
+  /** CRM 3.65.2: 'list' = only the fields the list page's table shows. */
+  view?: 'list';
   search?: string;
   status?: string;
   leadId?: string;

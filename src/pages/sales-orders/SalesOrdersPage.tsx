@@ -83,12 +83,14 @@ export const SalesOrdersPage: React.FC = () => {
     try {
       const [filtered, allForKpis] = await Promise.all([
         crmApi.listSalesOrders({
+          view: 'list', // CRM 3.65.2: only the table's fields
           search: search || undefined,
           status: statusParam,
           page,
           limit: 20,
         }),
         crmApi.listSalesOrders({
+          view: 'list', // KPI cards: status and total only
           search: search || undefined,
           limit: 100,
         }),

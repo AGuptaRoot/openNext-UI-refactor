@@ -2802,7 +2802,7 @@ export const SettingsPage: React.FC = () => {
                     { label: 'Tags', count: settings.lead_tags.length },
                     { label: 'Activities', count: settings.activity_types.length },
                     { label: 'Stages', count: settings.pipeline_stages.length },
-                  ].map((stat) => (
+                  ].filter((stat) => stat.label !== 'Activities' || isModuleVisible('activities')).map((stat) => (
                     <div
                       key={stat.label}
                       className="min-w-[88px] rounded-xl border border-zinc-300 bg-white px-3 py-2 text-center"
@@ -2876,16 +2876,19 @@ export const SettingsPage: React.FC = () => {
               placeholder="e.g. Hot Lead"
               onChange={(value) => update('lead_tags', value)}
             />
-            <ChipListEditor
-              title="Activity Types"
-              description="Interaction types on the lead Activities tab — Call, Meeting, Follow up, WhatsApp…"
-              icon={<CalendarClock className="h-[18px] w-[18px] shrink-0" aria-hidden />}
-              accent="bg-zinc-100"
-              value={settings.activity_types}
-              placeholder="e.g. Site Visit"
-              fixedValues={['Call', 'Meeting', 'Follow up', 'WhatsApp']}
-              onChange={(value) => update('activity_types', value)}
-            />
+            {/* CRM 3.69.0: not while the active extension hides activities (the saved list is kept). */}
+            {isModuleVisible('activities') && (
+              <ChipListEditor
+                title="Activity Types"
+                description="Interaction types on the lead Activities tab — Call, Meeting, Follow up, WhatsApp…"
+                icon={<CalendarClock className="h-[18px] w-[18px] shrink-0" aria-hidden />}
+                accent="bg-zinc-100"
+                value={settings.activity_types}
+                placeholder="e.g. Site Visit"
+                fixedValues={['Call', 'Meeting', 'Follow up', 'WhatsApp']}
+                onChange={(value) => update('activity_types', value)}
+              />
+            )}
           </section>
 
           <div data-tour="settings-leads-pipeline">

@@ -41,7 +41,7 @@ export const QuotationsPage: React.FC = () => {
   const { confirm } = useDialog();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const { hasAnyPermission, isClient } = useAuth();
+  const { hasAnyPermission, hasPermission, isClient } = useAuth();
   const canWriteQuotes =
     hasAnyPermission('crm.quotes.write', 'crm.finance.write') && !isClient;
   // The active extension can leave quotation templates out (salesFlow.hideQuotationTemplates).
@@ -100,6 +100,7 @@ export const QuotationsPage: React.FC = () => {
     setLoading(true);
     try {
       const response = await crmApi.listQuotations({
+        view: 'list', // CRM 3.65.2: only the table's fields
         search: search || undefined,
         status: status || undefined,
         opportunityId: opportunityIdFilter || undefined,
@@ -269,6 +270,17 @@ export const QuotationsPage: React.FC = () => {
               className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border border-zinc-300 bg-white text-zinc-800 cursor-pointer"
             >
               <DocumentScannerOutlinedIcon sx={{ fontSize: 16 }} /> Scan PDF
+            </button>
+          )}
+          {/* CRM 3.64.10: client → contact → the extension's steps → prices → a Draft quotation, in one guided page. */}
+          {!isClient && salesFlowRules.guidedInvoice && hasPermission('crm.finance.write') && hasPermission('crm.clients.write') && hasPermission('crm.leads.write') && (
+            <button
+              type="button"
+              data-testid="quotations-from-scratch-btn"
+              onClick={() => navigate('/quotations/from-scratch')}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border border-zinc-300 bg-white text-zinc-800 cursor-pointer"
+            >
+              <AddIcon sx={{ fontSize: 16 }} /> Create Direct Quotation
             </button>
           )}
           {canWriteQuotes && (

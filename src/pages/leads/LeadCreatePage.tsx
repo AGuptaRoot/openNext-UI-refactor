@@ -53,6 +53,11 @@ import {
   validateExtensionFields,
 } from '../../components/extensions/ExtensionFieldsSlot';
 import { ExtensionCreateFields } from '../../components/extensions';
+import {
+  ExtensionMount,
+  type ExtensionCreateFormApi,
+  type ExtensionCreateFormSaved,
+} from '../../components/extensions/ExtensionMount';
 import { extensionDataApi } from '../../services/extensionDataApi';
 import { invalidFieldValue, missingRequiredFields } from '../../utils/extensionFieldLogic';
 import { useExtensions } from '../../hooks/useExtensions';
@@ -62,6 +67,8 @@ import { useSalesFlowConfig } from '../../hooks/useSalesFlowConfig';
 import { useExistingClientMatch } from '../../hooks/useExistingClientMatch';
 
 const CONTACT_SEARCH_LIMIT = 8;
+/** CRM 3.68.0: how long Create waits for the extension's after-save step (ctx.createForm.onAfterSave). */
+const LEAD_CREATE_AFTER_SAVE_MS = 120000;
 
 const inputCls =
   'w-full border border-zinc-300 rounded-lg p-2 bg-white text-zinc-900 outline-none focus:border-zinc-950';
@@ -91,7 +98,9 @@ export const LeadCreatePage: React.FC = () => {
   const [searchParams] = useSearchParams();
   const presetContactId = String(searchParams.get('contactId') || '').trim();
   const { hasPermission, user, isClient, activeRole } = useAuth();
-  const { extension: activeExtension, declarations: extDeclarations } = useActiveExtension();
+  const { extension: activeExtension, declarations: extDeclarations, isModuleVisible } = useActiveExtension();
+  // CRM 3.71.0: "Next follow-up" belongs to activities — not shown (nor sent) when the extension hides them.
+  const followUpVisible = isModuleVisible('activities');
   const fixedRequestTypeKey = String(activeExtension.requestTypeKey || '').trim().toLowerCase();
   const { confirm } = useDialog();
   const {
@@ -648,6 +657,11 @@ export const LeadCreatePage: React.FC = () => {
       }
     );
 
+    // CRM 3.67.0: the extension's own sections (already answered on Create: not asked twice).
+    if (!(await checkLeadCreateExtras())) {
+      throw new Error('The lead was not created. Review the warning and click Create again.');
+    }
+
     const created = await crmApi.createLead({
       title: title.trim(),
       ...(forClientRef.current ? { forClientId: forClientRef.current } : {}),
@@ -663,7 +677,7 @@ export const LeadCreatePage: React.FC = () => {
       company: company.trim(),
       leadType: leadType || undefined,
       priority: priority || undefined,
-      nextFollowUp: nextFollowUp || null,
+      nextFollowUp: (followUpVisible && nextFollowUp) || null,
       stage: stage || pipelineStages[0] || 'New',
       status: status || leadStatuses[0] || 'Hot',
       source: source || undefined,
@@ -694,6 +708,23 @@ export const LeadCreatePage: React.FC = () => {
     });
     if (created?.data?._id && Object.keys(extensionValues).length > 0) {
       await extensionDataApi.setValues('lead', created.data._id, extensionValues).catch((err) => console.warn('Extension values save error:', err));
+    }
+    // CRM 3.67.0: the extension saves its sections on the new lead. The lead stands if this fails.
+    if (created?.data?._id && leadCreateExtrasShown) {
+      let saved: ExtensionCreateFormSaved = { leadId: created.data._id, ok: false, result: {} };
+      try {
+        const done = (await crmApi.leadCreateExtrasCommit(created.data._id, leadCreateExtrasDraft())).data;
+        saved = { leadId: created.data._id, ok: Boolean(done && done.ok !== false), result: (done && done.result) || {} };
+        if (done && done.ok === false) {
+          notify.show('warning', `Lead created, but some details were not saved: ${done.message || 'add them on the lead'}`);
+        } else if (done && done.message) {
+          notify.show('success', done.message);
+        }
+      } catch (err) {
+        notify.show('warning', `Lead created, but some details were not saved: ${err instanceof Error ? err.message : 'add them on the lead'}`);
+      }
+      // CRM 3.68.0: the extension finishes on the new lead (e.g. uploads files kept in the form) before it opens.
+      await runLeadCreateExtrasAfterSave(saved);
     }
     const detailTabs = leadTabsForRequestType({
       key: selectedRt?.key,
@@ -1206,7 +1237,7 @@ export const LeadCreatePage: React.FC = () => {
       if (badExt) return badExt;
     }
     if (!stage) return 'Stage is required.';
-    if (nextFollowUp && nextFollowUp < localDateInputValue()) {
+    if (followUpVisible && nextFollowUp && nextFollowUp < localDateInputValue()) {
       return 'Next follow-up date cannot be in the past.';
     }
 
@@ -1233,6 +1264,136 @@ export const LeadCreatePage: React.FC = () => {
     return null;
   };
 
+  /* ---------------------- CRM 3.67.0: the active extension's own sections (salesFlow.leadCreateExtras) */
+  const leadCreateExtras = salesFlow.leadCreateExtras || null;
+  const extrasDraftRef = useRef<Record<string, unknown>>({
+    ref: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`,
+  });
+  const extrasCheckRef = useRef<(() => Promise<string | null> | string | null) | null>(null);
+  const extrasAfterSaveRef = useRef<Parameters<ExtensionCreateFormApi['onAfterSave']>[0] | null>(null);
+  const extrasListenersRef = useRef(new Set<(values: Record<string, unknown>) => void>());
+  const extrasValuesRef = useRef<Record<string, unknown>>({});
+  // CRM 3.67.2: the declared fields (json/fields.json, ExtensionCreateFields) keep their values in
+  // `extensionValues`; the older host-slot fields in `extensionFieldValues`. The extension sees both.
+  const currentExtrasValues = (): Record<string, unknown> => ({
+    ...(extensionFieldValues[activeExtension.id] || {}),
+    ...(extensionValues || {}),
+  });
+  extrasValuesRef.current = currentExtrasValues();
+  const extrasContextRef = useRef({ isPersonLead: false, leadType: '' });
+  extrasContextRef.current = { isPersonLead, leadType: String(leadType || '') };
+  /** The warnings the user already answered "Create anyway" to (not asked again for the same warnings). */
+  const extrasAcceptedRef = useRef('');
+  /** The draft that passed the last check (unchanged → not sent again). */
+  const extrasPassedRef = useRef('');
+  const extrasRequestKey = String(
+    requestTypes.find((rt) => rt._id === requestTypeId)?.key || requestType || fixedRequestTypeKey || ''
+  )
+    .trim()
+    .toLowerCase();
+  const leadCreateExtrasShown = Boolean(
+    leadCreateExtras &&
+      canWrite &&
+      !isClient &&
+      (!leadCreateExtras.requestTypeKey || leadCreateExtras.requestTypeKey === extrasRequestKey)
+  );
+  useEffect(() => {
+    const values = currentExtrasValues();
+    extrasListenersRef.current.forEach((callback) => {
+      try {
+        callback({ ...values });
+      } catch {
+        /* the extension's own listener */
+      }
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [extensionFieldValues, extensionValues, activeExtension.id]);
+  const leadCreateExtrasApi = useMemo<ExtensionCreateFormApi>(
+    () => ({
+      record: 'lead',
+      getValues: () => ({ ...extrasValuesRef.current }),
+      onValuesChange: (callback) => {
+        extrasListenersRef.current.add(callback);
+        return () => {
+          extrasListenersRef.current.delete(callback);
+        };
+      },
+      getContext: () => ({ ...extrasContextRef.current }),
+      getDraft: () => JSON.parse(JSON.stringify(extrasDraftRef.current)),
+      setDraft: (patch) => {
+        const { ref: _ref, ...rest } = patch || {};
+        extrasDraftRef.current = { ...extrasDraftRef.current, ...JSON.parse(JSON.stringify(rest)) };
+      },
+      onBeforeSave: (check) => {
+        extrasCheckRef.current = check;
+      },
+      onAfterSave: (callback) => {
+        extrasAfterSaveRef.current = callback;
+      },
+    }),
+    []
+  );
+  /**
+   * CRM 3.68.0: the extension's after-save step (at most 2 minutes). A returned text is shown as a warning; a step
+   * still running when the time is up is not reported as done.
+   */
+  const runLeadCreateExtrasAfterSave = async (saved: ExtensionCreateFormSaved): Promise<void> => {
+    const callback = extrasAfterSaveRef.current;
+    if (!callback) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeUp = new Promise<'timeout'>((resolve) => {
+      timer = setTimeout(() => resolve('timeout'), LEAD_CREATE_AFTER_SAVE_MS);
+    });
+    try {
+      const answer = await Promise.race([Promise.resolve(callback({ ...saved, result: { ...saved.result } })), timeUp]);
+      if (answer === 'timeout') {
+        notify.show('warning', 'Lead created. Some details are still being saved — check the lead in a minute and add anything missing.');
+      } else if (typeof answer === 'string' && answer.trim()) {
+        notify.show('warning', answer.trim().slice(0, 500));
+      }
+    } catch (err) {
+      notify.show('warning', `Lead created, but some details were not saved: ${err instanceof Error ? err.message : 'add them on the lead'}`);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  };
+  /** The draft the server sees: the extension's parts plus the page's declared-field values and choices. */
+  const leadCreateExtrasDraft = (): Record<string, unknown> => ({
+    ...JSON.parse(JSON.stringify(extrasDraftRef.current)),
+    values: { ...extrasValuesRef.current },
+    context: { ...extrasContextRef.current },
+  });
+  /** The extension's sections before Create → true to go on; false = the user chose not to (errors throw). */
+  const checkLeadCreateExtras = async (): Promise<boolean> => {
+    if (!leadCreateExtrasShown) return true;
+    const local = extrasCheckRef.current ? await extrasCheckRef.current() : null;
+    if (local) throw new Error(local);
+    const draft = leadCreateExtrasDraft();
+    // The same draft already passed (Create → the contact step → create): not checked again.
+    const draftKey = JSON.stringify(draft);
+    if (extrasPassedRef.current === draftKey) return true;
+    const res = (await crmApi.leadCreateExtrasCheck(draft)).data;
+    const errors = (res && res.errors) || [];
+    if (errors.length) throw new Error(errors.slice(0, 6).join(' '));
+    const warnings = (res && res.warnings) || [];
+    const key = JSON.stringify(warnings);
+    if (!warnings.length || extrasAcceptedRef.current === key) {
+      extrasPassedRef.current = draftKey;
+      return true;
+    }
+    const ok = await confirm({
+      title: 'Please check before creating the lead',
+      message: warnings.join('\n\n'),
+      confirmLabel: 'Create anyway',
+      cancelLabel: 'Go back and fix',
+    });
+    if (ok) {
+      extrasAcceptedRef.current = key;
+      extrasPassedRef.current = draftKey;
+    }
+    return ok;
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -1243,6 +1404,13 @@ export const LeadCreatePage: React.FC = () => {
     const validationError = validate();
     if (validationError) {
       setError(validationError);
+      return;
+    }
+    // CRM 3.67.0: the extension's own sections are checked before anything is made (no contact either).
+    try {
+      if (!(await checkLeadCreateExtras())) return;
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Check the details below.');
       return;
     }
     // A known duplicate contact is answered first (the banner below); its "Create new lead" asks this then.
@@ -1775,16 +1943,18 @@ export const LeadCreatePage: React.FC = () => {
               </select>
             </div>
 
-            <div data-tour="leads-field-next-followup" className="sm:col-span-4">
-              <label className={labelCls}>Next follow-up</label>
-              <input
-                type="date"
-                min={localDateInputValue()}
-                value={nextFollowUp}
-                onChange={(e) => setNextFollowUp(e.target.value)}
-                className={inputCls}
-              />
-            </div>
+            {followUpVisible && (
+              <div data-tour="leads-field-next-followup" className="sm:col-span-4">
+                <label className={labelCls}>Next follow-up</label>
+                <input
+                  type="date"
+                  min={localDateInputValue()}
+                  value={nextFollowUp}
+                  onChange={(e) => setNextFollowUp(e.target.value)}
+                  className={inputCls}
+                />
+              </div>
+            )}
 
             <div data-tour="leads-field-status" className="sm:col-span-4">
               <div className="flex items-center justify-between mb-1">
@@ -2307,6 +2477,14 @@ export const LeadCreatePage: React.FC = () => {
           onChange={setExtensionValues}
           disabled={saving}
         />
+
+        {/* CRM 3.67.0: the active extension's own sections (e.g. travellers and requirement forms) — last, just
+            above the Create button (3.67.1). */}
+        {leadCreateExtrasShown && leadCreateExtras ? (
+          <div data-testid="lead-create-extras">
+            <ExtensionMount slot={leadCreateExtras.slot} createForm={leadCreateExtrasApi} />
+          </div>
+        ) : null}
 
         {/* Form Actions Footer */}
         <div className="flex items-center justify-end gap-3 pt-2">

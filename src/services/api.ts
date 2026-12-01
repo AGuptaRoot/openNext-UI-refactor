@@ -50,7 +50,7 @@ import type {
   LocationWiseQuery,
   LocationWiseReport,
 } from '../types/reports';
-import type { CrmNotificationFeed } from '../types/notifications';
+import type { CrmNotificationFeed, CrmPushPreferenceType } from '../types/notifications';
 import type { EmployeeWorkReport, WorkReportEmployees, WorkReportQuery } from '../types/workReports';
 import { parseCsvString } from '../utils/csvParser';
 import { pickImportField, LEAD_IMPORT_ALIASES, CLIENT_IMPORT_ALIASES } from '../utils/importFields';
@@ -280,12 +280,16 @@ import {
   TaskQueryParams,
   TaskSubtask,
   TaskTemplate,
+  TaskDueDateRequestItem,
+  TaskDueDateRequestContext,
   TASK_PRIORITIES,
   TASK_STATUSES,
 } from '../types/tasks';
 import {
   TimeLogCheckInInput,
   TimeLogCheckOutInput,
+  OvertimePendingData,
+  OvertimeSession,
   TimeLogCreateInput,
   TimeLogExportParams,
   TimeLogItem,
@@ -390,6 +394,7 @@ import type {
   SettingsWorkspaceUser,
   GroqIntegrationStatus,
   FcmIntegrationStatus,
+  WebPushClientConfig,
   GoogleMapsIntegrationStatus,
   GoogleMapsClientKey,
 } from '../types/admin';
@@ -4193,6 +4198,13 @@ export const crmApi = {
   markAllNotificationsRead: async (): Promise<ApiResponse<{ ok: boolean }>> =>
     request<{ ok: boolean }>('/notifications/read-all', { method: 'POST', body: '{}' }),
 
+  /** CRM 3.64.6 (My Alerts): which alert types pop up on my phones / browsers. */
+  getPushPreferences: async (): Promise<ApiResponse<{ types: CrmPushPreferenceType[] }>> =>
+    request<{ types: CrmPushPreferenceType[] }>('/devices/preferences', { method: 'GET' }),
+
+  setPushPreferences: async (types: Array<{ type: string; enabled: boolean }>): Promise<ApiResponse<{ types: CrmPushPreferenceType[] }>> =>
+    request<{ types: CrmPushPreferenceType[] }>('/devices/preferences', { method: 'PUT', body: JSON.stringify({ types }) }),
+
   getExtensionDashboard: async (): Promise<ApiResponse<ExtensionReportDefinition>> =>
     request<ExtensionReportDefinition>('/extension-dashboard', { method: 'GET' }),
 
@@ -4237,6 +4249,40 @@ export const crmApi = {
         ...(ref.recordId && ref.clientId ? { recordId: ref.recordId, clientId: ref.clientId } : {}),
       }),
     }),
+
+  /** CRM 3.64.0 — Create Invoice from Scratch: the extension checks one of its steps (nothing saved). */
+  guidedInvoiceCheck: async (draft: Record<string, unknown>, step: string): Promise<ApiResponse<{ errors: string[] }>> =>
+    request<{ errors: string[] }>('/sales-flow/guided-invoice/check', { method: 'POST', body: JSON.stringify({ draft, step }) }),
+
+  /** CRM 3.64.0 — the lines to price, built from the unsaved steps ({ available: false, errors } when a step is wrong). */
+  guidedInvoicePreview: async (draft: Record<string, unknown>): Promise<ApiResponse<QuotationPrefill & { errors?: string[] }>> =>
+    request<QuotationPrefill & { errors?: string[] }>('/sales-flow/guided-invoice/preview', { method: 'POST', body: JSON.stringify({ draft }) }),
+
+  /** CRM 3.64.0 — the extension saves its steps for the client (e.g. the trip and its travellers) → { leadId }. */
+  guidedInvoiceCommit: async (clientId: string, draft: Record<string, unknown>): Promise<ApiResponse<{ leadId: string }>> =>
+    request<{ leadId: string }>('/sales-flow/guided-invoice/commit', { method: 'POST', body: JSON.stringify({ clientId, draft }) }),
+
+  /** CRM 3.64.9 — the active extension's follow-up after the scratch invoice (e.g. a draft itinerary); never fails. */
+  guidedInvoiceAfter: async (body: { quotationId: string; invoiceId: string; leadId: string }): Promise<ApiResponse<{ ok: boolean; skipped?: boolean; message?: string }>> =>
+    request<{ ok: boolean; skipped?: boolean; message?: string }>('/sales-flow/guided-invoice/after', { method: 'POST', body: JSON.stringify(body) }),
+
+  /** CRM 3.67.0 — Lead Create: the extension checks its own sections before Create → { errors, warnings } (nothing saved). */
+  leadCreateExtrasCheck: async (draft: Record<string, unknown>): Promise<ApiResponse<{ errors: string[]; warnings: string[] }>> =>
+    request<{ errors: string[]; warnings: string[] }>('/sales-flow/lead-create/check', { method: 'POST', body: JSON.stringify({ draft }) }),
+
+  /** CRM 3.67.0 — Lead Create: after the lead is created the extension saves its sections on it → { ok, message, result? (3.68.0) }. */
+  leadCreateExtrasCommit: async (
+    leadId: string,
+    draft: Record<string, unknown>
+  ): Promise<ApiResponse<{ ok: boolean; message?: string; result?: Record<string, unknown> }>> =>
+    request<{ ok: boolean; message?: string; result?: Record<string, unknown> }>('/sales-flow/lead-create/commit', {
+      method: 'POST',
+      body: JSON.stringify({ leadId, draft }),
+    }),
+
+  /** CRM 3.64.0 — staff confirms the sale for the client (salesFlow.staffConfirmedSale). */
+  staffConfirmQuotation: async (id: string): Promise<ApiResponse<QuotationItem>> =>
+    request<QuotationItem>(`/quotations/${encodeURIComponent(id)}/staff-confirm`, { method: 'POST', body: '{}' }),
 
   /** What a new quotation for this lead / opportunity starts with, from the active extension (sales flow). */
   getQuotationPrefill: async (ref: { leadId?: string; opportunityId?: string; recordId?: string; clientId?: string }): Promise<ApiResponse<QuotationPrefill>> =>
@@ -5132,6 +5178,7 @@ export const crmApi = {
     params: PersonContactQueryParams = {}
   ): Promise<ApiResponse<PersonContact[]>> => {
     const query = new URLSearchParams();
+    if (params.view === 'list') query.set('view', 'list'); // CRM 3.65.2: only the table's fields
     if (params.page) query.set('page', String(params.page));
     if (params.limit) query.set('limit', String(params.limit));
     if (params.search?.trim()) query.set('search', params.search.trim());
@@ -6146,6 +6193,7 @@ export const crmApi = {
     params: ClientQueryParams = {}
   ): Promise<ApiResponse<ClientItem[]> & { pagination?: ClientPaginationMeta }> => {
     const query = new URLSearchParams();
+    if (params.view === 'list') query.set('view', 'list'); // CRM 3.65.2: only the table's fields
     if (params.page) query.set('page', String(params.page));
     if (params.limit) query.set('limit', String(params.limit || 20));
     if (params.search) query.set('search', params.search);
@@ -8035,6 +8083,7 @@ export const crmApi = {
     params: QuotationQueryParams = {}
   ): Promise<ApiResponse<QuotationItem[]> & { pagination?: ListPaginationMeta }> => {
     const query = new URLSearchParams();
+    if (params.view === 'list') query.set('view', 'list'); // CRM 3.65.2: only the table's fields
     const { page, limit } = applyListPaginationParams(query, params);
     Object.entries(params).forEach(([key, value]) => {
       if (key === 'page' || key === 'limit') return;
@@ -8875,6 +8924,7 @@ export const crmApi = {
     params: InvoiceQueryParams = {}
   ): Promise<ApiResponse<InvoiceItem[]> & { pagination?: InvoicePaginationMeta }> => {
     const query = new URLSearchParams();
+    if (params.view === 'list') query.set('view', 'list'); // CRM 3.65.2: only the table's fields
     const page = params.page || 1;
     const limit = params.limit || 20;
     query.set('page', String(page));
@@ -9975,6 +10025,7 @@ export const crmApi = {
     params: PaymentQueryParams = {}
   ): Promise<ApiResponse<PaymentItem[]> & { pagination?: ListPaginationMeta }> => {
     const query = new URLSearchParams();
+    if (params.view === 'list') query.set('view', 'list'); // CRM 3.65.2: only the table's fields
     const { page, limit } = applyListPaginationParams(query, params);
     Object.entries(params).forEach(([key, value]) => {
       if (key === 'page' || key === 'limit') return;
@@ -10413,6 +10464,7 @@ export const crmApi = {
     params: SalesOrderQueryParams = {}
   ): Promise<ApiResponse<SalesOrderItem[]> & { pagination?: ListPaginationMeta }> => {
     const query = new URLSearchParams();
+    if (params.view === 'list') query.set('view', 'list'); // CRM 3.65.2: only the table's fields
     const { page, limit } = applyListPaginationParams(query, params);
     Object.entries(params).forEach(([key, value]) => {
       if (key === 'page' || key === 'limit') return;
@@ -11131,6 +11183,7 @@ export const crmApi = {
     params: OpportunityQueryParams = {}
   ): Promise<ApiResponse<OpportunityItem[]> & { pagination?: OpportunityPaginationMeta }> => {
     const query = new URLSearchParams();
+    if (params.view === 'list') query.set('view', 'list'); // CRM 3.65.2: only the table's fields
     if (params.page) query.set('page', String(params.page));
     if (params.limit) query.set('limit', String(params.limit || 20));
     if (params.stage) query.set('stage', params.stage);
@@ -12446,6 +12499,7 @@ export const crmApi = {
     params: TaskQueryParams = {}
   ): Promise<ApiResponse<TaskItem[]> & { pagination?: ListPaginationMeta }> => {
     const query = new URLSearchParams();
+    if (params.view === 'list') query.set('view', 'list'); // CRM 3.65.2: only the table's fields
     const { page, limit } = applyListPaginationParams(query, params);
     Object.entries(params).forEach(([key, value]) => {
       if (key === 'page' || key === 'limit') return;
@@ -12579,6 +12633,32 @@ export const crmApi = {
       const paged = paginateLocalItems(items, page, limit);
       return { success: true, data: paged.data, pagination: paged.pagination };
     }
+  },
+
+  getTaskDueDateRequests: async (
+    taskId: string
+  ): Promise<ApiResponse<{ items: TaskDueDateRequestItem[]; context?: TaskDueDateRequestContext }>> => {
+    return await request(`/tasks/${encodeURIComponent(taskId)}/due-date-requests`);
+  },
+
+  requestTaskDueDateChange: async (
+    taskId: string,
+    payload: { requestedDueDate: string; reason: string }
+  ): Promise<ApiResponse<TaskDueDateRequestItem>> => {
+    return await request(`/tasks/${encodeURIComponent(taskId)}/due-date-requests`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  reviewTaskDueDateRequest: async (
+    requestId: string,
+    payload: { decision: 'approve' | 'reject'; decisionNote?: string }
+  ): Promise<ApiResponse<{ request: TaskDueDateRequestItem; task: TaskItem | null }>> => {
+    return await request(`/tasks/due-date-requests/${encodeURIComponent(requestId)}/review`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
   },
 
   getTask: async (id: string): Promise<ApiResponse<TaskItem>> => {
@@ -13164,7 +13244,7 @@ export const crmApi = {
 
   addProjectMember: async (
     id: string,
-    payload: { userId: string; hourlyRate?: number; userName?: string; email?: string; role?: string }
+    payload: { userId: string; hourlyRate?: number; userName?: string; email?: string; role?: string; shiftStart?: string; shiftHours?: number; shiftDays?: number[] }
   ): Promise<ApiResponse<ProjectMember>> => {
     try {
       return await request<ProjectMember>(`/projects/${encodeURIComponent(id)}/members`, {
@@ -13197,7 +13277,7 @@ export const crmApi = {
   updateProjectMember: async (
     projectId: string,
     userId: string,
-    body: { hourlyRate?: number; role?: string }
+    body: { hourlyRate?: number; role?: string; shiftStart?: string; shiftHours?: number; shiftDays?: number[] }
   ): Promise<ApiResponse<ProjectMember>> => {
     try {
       return await request<ProjectMember>(
@@ -13733,6 +13813,7 @@ export const crmApi = {
     params: TimeLogQueryParams = {}
   ): Promise<ApiResponse<TimeLogItem[]> & { pagination?: ListPaginationMeta }> => {
     const query = new URLSearchParams();
+    if (params.view === 'list') query.set('view', 'list'); // CRM 3.65.2: only the table's fields
     const { page, limit } = applyListPaginationParams(query, params);
     Object.entries(params).forEach(([key, value]) => {
       if (key === 'page' || key === 'limit' || key === 'isBillable') return;
@@ -13938,6 +14019,26 @@ export const crmApi = {
       if (updated.projectId) refreshProjectTaskCounts(updated.projectId);
       return { success: true, data: updated };
     }
+  },
+
+  getPendingOvertime: async (sessionId?: string | null): Promise<ApiResponse<OvertimePendingData>> => {
+    const query = sessionId ? `?sessionId=${encodeURIComponent(sessionId)}` : '';
+    return await request<OvertimePendingData>(`/overtime/pending${query}`);
+  },
+
+  respondToOvertime: async (
+    sessionId: string,
+    payload: {
+      decision: 'yes' | 'no';
+      taskId?: string;
+      workDescription?: string;
+      expectedDurationMinutes?: number;
+    }
+  ): Promise<ApiResponse<{ decision: string; session?: OvertimeSession; timeLog?: TimeLogItem }>> => {
+    return await request(`/overtime/${encodeURIComponent(sessionId)}/respond`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
   },
 
   getActiveCheckIn: async (): Promise<ApiResponse<TimeLogItem | null>> => {
@@ -14636,6 +14737,7 @@ export const crmApi = {
     params: ExpenseQueryParams = {}
   ): Promise<ApiResponse<ExpenseItem[]> & { pagination?: ListPaginationMeta }> => {
     const query = new URLSearchParams();
+    if (params.view === 'list') query.set('view', 'list'); // CRM 3.65.2: only the table's fields
     const { page, limit } = applyListPaginationParams(query, params);
     Object.entries(params).forEach(([key, value]) => {
       if (key === 'page' || key === 'limit') return;
@@ -16942,8 +17044,26 @@ export const crmApi = {
     return request<FcmIntegrationStatus>('/settings/integrations/fcm', { method: 'GET' });
   },
 
-  updateFcmIntegration: async (body: { serviceAccount?: string; clearKey?: boolean }): Promise<ApiResponse<FcmIntegrationStatus>> => {
+  updateFcmIntegration: async (body: { serviceAccount?: string; clearKey?: boolean; webConfig?: string; vapidKey?: string; clearWeb?: boolean }): Promise<ApiResponse<FcmIntegrationStatus>> => {
     return request<FcmIntegrationStatus>('/settings/integrations/fcm', { method: 'PUT', body: JSON.stringify(body) });
+  },
+
+  /** CRM 3.62.0: browser alerts — Firebase web config + Web Push public key (public values), staff only. */
+  getWebPushConfig: async (): Promise<ApiResponse<WebPushClientConfig>> => {
+    return request<WebPushClientConfig>('/devices/web-config', { method: 'GET' });
+  },
+
+  registerPushDevice: async (body: { token: string; platform: 'web'; appVersion?: string; deviceName?: string }): Promise<ApiResponse<{ id: string }>> => {
+    return request<{ id: string }>('/devices/register', { method: 'POST', body: JSON.stringify(body) });
+  },
+
+  /** CRM 3.64.8: is this browser's token saved on the server for me? (My Alerts switch) */
+  getPushDeviceStatus: async (token: string): Promise<ApiResponse<{ registered: boolean; deviceName?: string; lastSeenAt?: string | null }>> => {
+    return request<{ registered: boolean; deviceName?: string; lastSeenAt?: string | null }>('/devices/status', { method: 'POST', body: JSON.stringify({ token }) });
+  },
+
+  unregisterPushDevice: async (token: string): Promise<ApiResponse<unknown>> => {
+    return request<unknown>('/devices/unregister', { method: 'POST', body: JSON.stringify({ token }) });
   },
 
   sendTestPush: async (): Promise<ApiResponse<{ keyOk: boolean; devices: number; sent?: number; message: string }>> => {
@@ -17228,6 +17348,7 @@ export const crmApi = {
     params: SampleQueryParams = {}
   ): Promise<ApiResponse<SampleItem[]> & { pagination?: ListPaginationMeta }> => {
     const query = new URLSearchParams();
+    if (params.view === 'list') query.set('view', 'list'); // CRM 3.65.2: only the table's fields
     const { page, limit } = applyListPaginationParams(query, params);
     Object.entries(params).forEach(([key, value]) => {
       if (key === 'page' || key === 'limit') return;
@@ -17631,6 +17752,7 @@ export const crmApi = {
     params: TicketQueryParams = {}
   ): Promise<ApiResponse<TicketItem[]> & { pagination?: ListPaginationMeta }> => {
     const query = new URLSearchParams();
+    if (params.view === 'list') query.set('view', 'list'); // CRM 3.65.2: only the table's fields
     const { page, limit } = applyListPaginationParams(query, params);
     Object.entries(params).forEach(([key, value]) => {
       if (key === 'page' || key === 'limit') return;

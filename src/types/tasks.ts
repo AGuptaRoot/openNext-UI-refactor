@@ -140,6 +140,8 @@ export interface TaskCreateInput {
 }
 
 export interface TaskQueryParams {
+  /** CRM 3.65.2: 'list' = only the fields the list page's table shows. */
+  view?: 'list';
   page?: number;
   limit?: number;
   projectId?: string;
@@ -187,3 +189,31 @@ export const TASK_CLIENT_STATUSES = [
   'Not Replied',
   'Awaiting Reply',
 ];
+
+export interface TaskDueDateRequestContext {
+  projectEndDate?: string | null;
+  afterProjectDeadline?: boolean;
+  shiftWindow?: string;
+  withinShift?: boolean | null;
+  activeTaskCount?: number;
+  timeZone?: string;
+}
+
+export interface TaskDueDateRequestItem {
+  _id: string;
+  taskId: string;
+  projectId: string;
+  requestedBy: string;
+  requestedByName?: string;
+  oldDueDate?: string | null;
+  requestedDueDate: string;
+  reason: string;
+  status: 'Pending' | 'Approved' | 'Rejected' | string;
+  reviewedBy?: string | null;
+  reviewedByName?: string;
+  reviewedAt?: string | null;
+  decisionNote?: string;
+  contextSnapshot?: TaskDueDateRequestContext | null;
+  createdAt?: string;
+  updatedAt?: string;
+}

@@ -4,6 +4,7 @@ import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import AddIcon from '@mui/icons-material/Add';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
+import { MemberShiftCell } from '../../components/projects/MemberShiftCell';
 import ArchiveOutlinedIcon from '@mui/icons-material/ArchiveOutlined';
 import UnarchiveOutlinedIcon from '@mui/icons-material/UnarchiveOutlined';
 import CloudUploadOutlinedIcon from '@mui/icons-material/CloudUploadOutlined';
@@ -292,6 +293,8 @@ export const ProjectDetailPage: React.FC = () => {
   // Members form
   const [memberUserId, setMemberUserId] = useState('');
   const [memberRate, setMemberRate] = useState('0');
+  const [memberShiftStart, setMemberShiftStart] = useState('');
+  const [memberShiftHours, setMemberShiftHours] = useState('');
   const [editingRateUserId, setEditingRateUserId] = useState<string | null>(null);
   const [editingRateValue, setEditingRateValue] = useState('');
 
@@ -754,9 +757,14 @@ export const ProjectDetailPage: React.FC = () => {
         hourlyRate: Number(memberRate) || 0,
         userName: u?.displayName || u?.name,
         email: u?.email,
+        ...(memberShiftStart && Number(memberShiftHours) > 0
+          ? { shiftStart: memberShiftStart, shiftHours: Number(memberShiftHours), shiftDays: [1, 2, 3, 4, 5, 6] }
+          : {}),
       });
       setMemberUserId('');
       setMemberRate('0');
+      setMemberShiftStart('');
+      setMemberShiftHours('');
       await refreshMembers();
       showToast('Member added');
     } catch (err: unknown) {
@@ -781,6 +789,14 @@ export const ProjectDetailPage: React.FC = () => {
     } finally {
       setSaving(false);
     }
+  };
+
+  /** CRM 3.63.0: save a member's shift (start + hours + days); an empty start clears it. */
+  const saveMemberShift = async (userId: string, shift: { shiftStart: string; shiftHours: number; shiftDays: number[] }) => {
+    if (!id || !canWrite || isReadOnly) return;
+    await crmApi.updateProjectMember(id, userId, shift);
+    await refreshMembers();
+    showToast(shift.shiftStart ? 'Shift saved' : 'Shift removed');
   };
 
   const removeMember = async (userId: string) => {
@@ -1654,6 +1670,28 @@ export const ProjectDetailPage: React.FC = () => {
                   onChange={(e) => setMemberRate(e.target.value)}
                 />
               </label>
+              <label className="flex flex-col gap-1 w-32">
+                <span className="text-[11px] font-semibold text-zinc-500 uppercase">Shift start</span>
+                <input
+                  type="time"
+                  className={fieldClass}
+                  value={memberShiftStart}
+                  onChange={(e) => setMemberShiftStart(e.target.value)}
+                />
+              </label>
+              <label className="flex flex-col gap-1 w-28">
+                <span className="text-[11px] font-semibold text-zinc-500 uppercase">Shift hours</span>
+                <input
+                  type="number"
+                  min={0.5}
+                  max={16}
+                  step={0.5}
+                  placeholder="e.g. 8"
+                  className={fieldClass}
+                  value={memberShiftHours}
+                  onChange={(e) => setMemberShiftHours(e.target.value)}
+                />
+              </label>
               <button type="button" onClick={addMember} disabled={saving} className={btnPrimary}>
                 <AddIcon sx={{ fontSize: 15 }} />
                 Add
@@ -1664,10 +1702,10 @@ export const ProjectDetailPage: React.FC = () => {
             <div className="text-sm text-zinc-500 text-center py-8">No members yet.</div>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full text-left min-w-[560px]">
+              <table className="w-full text-left min-w-[760px]">
               <thead>
                 <tr className="border-b border-zinc-200">
-                  {['Name', 'Role', 'Rate', 'Actions'].map((h) => (
+                  {['Name', 'Role', 'Rate', 'Shift', 'Actions'].map((h) => (
                     <th
                       key={h}
                       className="px-2 py-2 text-[11px] font-semibold uppercase text-zinc-500"
@@ -1752,6 +1790,13 @@ export const ProjectDetailPage: React.FC = () => {
                               {formatMoney(m.hourlyRate, currency)}/h
                             </button>
                           )}
+                    </td>
+                    <td className="px-2 py-2.5">
+                          <MemberShiftCell
+                            shift={{ shiftStart: m.shiftStart, shiftHours: m.shiftHours, shiftDays: m.shiftDays }}
+                            canEdit={canWrite && !isReadOnly}
+                            onSave={(shift) => saveMemberShift(m.userId, shift)}
+                          />
                     </td>
                     <td className="px-2 py-2.5">
                           {canWrite && !isReadOnly && (

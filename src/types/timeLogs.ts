@@ -36,6 +36,8 @@ export interface TimeLogItem {
   checkOutTime?: string;
   status?: 'Running' | 'Completed' | string;
   entryType?: TimeLogEntryType;
+  sessionType?: 'regular' | 'overtime' | string;
+  overtimeSessionId?: string;
   approvalStatus?: TimeLogApprovalStatus;
   rejectionReason?: string;
   isLocked?: boolean;
@@ -79,6 +81,8 @@ export interface TimeLogCreateInput {
 }
 
 export interface TimeLogQueryParams {
+  /** CRM 3.65.2: 'list' = only the fields the list page's table shows. */
+  view?: 'list';
   page?: number;
   limit?: number;
   projectId?: string;
@@ -178,4 +182,36 @@ export function resolveTimeLogBillableAmount(item: {
   if (String(item.status || '') === 'Running') return computed;
   if (!Number.isFinite(stored) || (stored <= 0 && computed > 0)) return computed;
   return stored;
+}
+
+export interface OvertimeSession {
+  _id: string;
+  projectId: string;
+  projectName?: string;
+  shiftDateKey: string;
+  shiftStart?: string;
+  shiftEnd?: string;
+  status: 'Pending' | 'Approved' | 'Declined' | 'Expired' | 'Completed' | string;
+  notifiedAt: string;
+  expiresAt: string;
+  taskId?: string | null;
+  workDescription?: string;
+  expectedDurationMinutes?: number | null;
+  overtimeStartTime?: string | null;
+  overtimeEndTime?: string | null;
+  actualDurationMinutes?: number;
+}
+
+export interface OvertimeTaskOption {
+  _id: string;
+  title: string;
+  status: string;
+  priority?: string;
+  projectId: string;
+}
+
+export interface OvertimePendingData {
+  session: OvertimeSession | null;
+  tasks: OvertimeTaskOption[];
+  expired?: boolean;
 }
