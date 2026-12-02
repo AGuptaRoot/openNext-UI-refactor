@@ -18,6 +18,7 @@ import { AssignableUser } from '../../types/leads';
 import { ClientSelect } from '../../components/clients/ClientSelect';
 import { LiveLinkModal } from '../../components/projects/LiveLinkModal';
 import { useDefaultCurrency } from '../../hooks/useDefaultCurrency';
+import { projectDateProblem, todayDateInput } from '../../utils/projectRules';
 
 const fieldClass =
   'h-9 px-3 text-sm border border-zinc-200 rounded-lg outline-none focus:border-zinc-400 w-full box-border bg-white';
@@ -59,6 +60,8 @@ export const ProjectEditPage: React.FC = () => {
   const [progress, setProgress] = useState('0');
   const [startDate, setStartDate] = useState('');
   const [deadline, setDeadline] = useState('');
+  // CRM 3.81.0: the saved dates, so only a changed date is checked.
+  const [savedDates, setSavedDates] = useState({ start: '', due: '' });
   const [assignedTo, setAssignedTo] = useState<string[]>([]);
   const [description, setDescription] = useState('');
   const [customFields, setCustomFields] = useState<Record<string, string>>({});
@@ -98,6 +101,10 @@ export const ProjectEditPage: React.FC = () => {
         setProgress(String(p.progress ?? 0));
         setStartDate(p.startDate ? String(p.startDate).slice(0, 10) : '');
         setDeadline(p.deadline ? String(p.deadline).slice(0, 10) : '');
+        setSavedDates({
+          start: p.startDate ? String(p.startDate).slice(0, 10) : '',
+          due: p.deadline ? String(p.deadline).slice(0, 10) : '',
+        });
         setAssignedTo(p.assignedTo || []);
         setDescription(p.description || '');
         const cfVals: Record<string, string> = {};
@@ -182,6 +189,15 @@ export const ProjectEditPage: React.FC = () => {
     }
     if (!clientId) {
       setError('Client is required');
+      return;
+    }
+    const dateProblem = projectDateProblem(startDate, deadline, {
+      isNew: false,
+      startChanged: startDate !== savedDates.start,
+      dueChanged: deadline !== savedDates.due,
+    });
+    if (dateProblem) {
+      setError(dateProblem);
       return;
     }
     if (isLiveProjectStatus(status) && !liveUrl.trim()) {
@@ -433,6 +449,7 @@ export const ProjectEditPage: React.FC = () => {
               <input
                 type="date"
                 className={fieldClass}
+                min={deadline === savedDates.due ? undefined : todayDateInput()}
                 value={deadline}
                 onChange={(e) => setDeadline(e.target.value)}
               />

@@ -136,6 +136,8 @@ export interface ProjectMember {
   shiftStart?: string;
   shiftHours?: number;
   shiftDays?: number[];
+  /** CRM 3.82.0: the member's ONE shift (Shifts page → role default → old project shift), read only here. */
+  effectiveShift?: import('./shifts').ShiftInfo | null;
   addedAt?: string;
 }
 

@@ -52,6 +52,7 @@ import type {
 } from '../types/reports';
 import type { CrmNotificationFeed, CrmPushPreferenceType } from '../types/notifications';
 import type { EmployeeWorkReport, WorkReportEmployees, WorkReportQuery } from '../types/workReports';
+import type { ShiftInfo, ShiftInput, ShiftOverview, TeamToday } from '../types/shifts';
 import { parseCsvString } from '../utils/csvParser';
 import { pickImportField, LEAD_IMPORT_ALIASES, CLIENT_IMPORT_ALIASES } from '../utils/importFields';
 import { displayUserLabel } from '../utils/displayLabels';
@@ -289,6 +290,7 @@ import {
   TimeLogCheckInInput,
   TimeLogCheckOutInput,
   OvertimePendingData,
+  OvertimeReviewItem,
   OvertimeSession,
   TimeLogCreateInput,
   TimeLogExportParams,
@@ -14021,6 +14023,24 @@ export const crmApi = {
     }
   },
 
+  getOvertimeReviews: async (status: 'Pending' | 'Approved' | 'Rejected' = 'Pending'): Promise<ApiResponse<{ items: OvertimeReviewItem[]; canReview: boolean }>> => {
+    return await request<{ items: OvertimeReviewItem[]; canReview: boolean }>(`/overtime/reviews?status=${encodeURIComponent(status)}`);
+  },
+
+  getOvertimeReview: async (sessionId: string): Promise<ApiResponse<OvertimeReviewItem>> => {
+    return await request<OvertimeReviewItem>(`/overtime/${encodeURIComponent(sessionId)}/review`);
+  },
+
+  reviewOvertime: async (
+    sessionId: string,
+    payload: { decision: 'approve' | 'reject'; note?: string }
+  ): Promise<ApiResponse<{ session: OvertimeSession }>> => {
+    return await request(`/overtime/${encodeURIComponent(sessionId)}/review`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
   getPendingOvertime: async (sessionId?: string | null): Promise<ApiResponse<OvertimePendingData>> => {
     const query = sessionId ? `?sessionId=${encodeURIComponent(sessionId)}` : '';
     return await request<OvertimePendingData>(`/overtime/pending${query}`);
@@ -14299,6 +14319,20 @@ export const crmApi = {
       };
     }
   },
+
+  // ------------------------------------------------------------ shifts (CRM 3.82.0, Project Delivery)
+  getShifts: async (): Promise<ApiResponse<ShiftOverview>> => request<ShiftOverview>('/shifts'),
+  getMyShift: async (): Promise<ApiResponse<{ shift: ShiftInfo | null }>> => request<{ shift: ShiftInfo | null }>('/shifts/me'),
+  saveRoleShift: async (role: string, body: ShiftInput): Promise<ApiResponse<ShiftInfo>> =>
+    request<ShiftInfo>(`/shifts/roles/${encodeURIComponent(role)}`, { method: 'PUT', body: JSON.stringify(body) }),
+  removeRoleShift: async (role: string): Promise<ApiResponse<{ removed: boolean }>> =>
+    request<{ removed: boolean }>(`/shifts/roles/${encodeURIComponent(role)}`, { method: 'DELETE' }),
+  saveUserShift: async (userId: string, body: ShiftInput): Promise<ApiResponse<ShiftInfo>> =>
+    request<ShiftInfo>(`/shifts/users/${encodeURIComponent(userId)}`, { method: 'PUT', body: JSON.stringify(body) }),
+  removeUserShift: async (userId: string): Promise<ApiResponse<{ removed: boolean }>> =>
+    request<{ removed: boolean }>(`/shifts/users/${encodeURIComponent(userId)}`, { method: 'DELETE' }),
+  /** The team now against their shifts (managers only). */
+  getTeamToday: async (): Promise<ApiResponse<TeamToday>> => request<TeamToday>('/work-reports/team-today'),
 
   // ------------------------------------------------------------ work reports (Tasks → Reports)
   /** Employees with the day's work and the month to date (CRM managers and project managers). */

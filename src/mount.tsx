@@ -4,11 +4,10 @@ import ReactDOM from 'react-dom/client';
 import { App } from './App';
 import { crmPathForMount, EXTENSION_SEGMENT } from './utils/extensionPageRoute';
 import { takeOpenLinkFromUrl } from './utils/webPush';
-// Imported twice on purpose: the plain import makes Vite emit a real
-// stylesheet for `manifest.styles` (which the host scopes), and the `?inline`
-// copy is the fallback injected when that scoping did not apply.
+// The plain import makes Vite emit a real stylesheet for `manifest.styles` (which the host scopes).
+// CRM 3.83.0: the `?inline` copy (the fallback used when that scoping did not apply, e.g. a browser without
+// CSS @scope) is now its own small file, downloaded only in that case — see injectCssFallback().
 import './index.css';
-import appCss from './index.css?inline';
 
 /**
  * OpenNext CMS Mount API entry.
@@ -104,7 +103,14 @@ function pluginStylesApplied(el: HTMLElement): boolean {
   }
 }
 
-function injectCssFallback(): void {
+async function injectCssFallback(): Promise<void> {
+  if (document.querySelector(`style[${CSS_MARK}]`)) return;
+  let appCss = '';
+  try {
+    appCss = (await import('./index.css?inline')).default;
+  } catch {
+    return; // the CRM still works; it is only unstyled in this rare case
+  }
   if (document.querySelector(`style[${CSS_MARK}]`)) return;
   const style = document.createElement('style');
   style.setAttribute(CSS_MARK, '');
@@ -139,7 +145,8 @@ export async function mount(el: HTMLElement, ctx: PluginMountContext) {
   // The host may still be fetching manifest.styles when mount runs, so give it
   // the current frame before deciding the CRM is unstyled.
   await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
-  if (!pluginStylesApplied(el)) injectCssFallback();
+  // Awaited before the first render, so the CRM never shows unstyled.
+  if (!pluginStylesApplied(el)) await injectCssFallback();
 
   const root = ReactDOM.createRoot(el);
   activeRoot = root;

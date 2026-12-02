@@ -44,7 +44,7 @@ import { ExportResultModal, ExportResult } from '../../components/leads/ExportRe
 import { CsvImportModal } from '../../components/common/CsvImportModal';
 import { VisitingCardLeadCaptureModal } from '../../components/leads/VisitingCardLeadCaptureModal';
 import { TourButton } from '../../ui/tour';
-import { restartLeadsTour } from '../../tours/LeadsTour';
+import { restartLeadsTour } from '../../tours/leadsTourState.js';
 import { notify } from '@/components/notifications';
 import HelpOutlineIcon from '@mui/icons-material/HelpOutline';
 import CloseIcon from '@mui/icons-material/Close';

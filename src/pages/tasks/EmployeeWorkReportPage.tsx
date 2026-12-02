@@ -11,6 +11,7 @@ import { triggerFileDownload } from '../../utils/fileDownload';
 import { useNotifyMessage } from '@/components/notifications';
 import { formatClock, formatDay, formatHours, formatSpan, localIsoDate, plural } from '../../components/tasks/workReportFormat';
 import { DayChart, TaskBars } from '../../components/tasks/WorkReportVisuals';
+import ShiftReportSection from '../../components/tasks/ShiftReportSection';
 
 type Period = 'day' | 'month';
 
@@ -106,7 +107,7 @@ export const EmployeeWorkReportPage: React.FC = () => {
       <header className="flex flex-col gap-4 border-b border-zinc-200 pb-4 lg:flex-row lg:items-end lg:justify-between">
         <div className="min-w-0">
           <Link
-            to="/tasks?view=reports"
+            to={report?.ownReport ? '/tasks' : '/tasks?view=reports'}
             onClick={() => {
               try {
                 sessionStorage.setItem('crm-tasks-view', 'reports');
@@ -116,7 +117,7 @@ export const EmployeeWorkReportPage: React.FC = () => {
             }}
             className="mb-2 inline-flex items-center gap-1 text-xs font-semibold text-zinc-500 no-underline hover:text-zinc-900"
           >
-            <ArrowBackIcon sx={{ fontSize: 14 }} /> Tasks · Reports
+            <ArrowBackIcon sx={{ fontSize: 14 }} /> {report?.ownReport ? 'Tasks' : 'Tasks · Reports'}
           </Link>
           <h1 className="m-0 truncate text-2xl font-bold text-zinc-950">{report?.employee.name || 'Employee report'}</h1>
           <p className="m-0 mt-1 text-sm text-zinc-500">
@@ -223,6 +224,9 @@ export const EmployeeWorkReportPage: React.FC = () => {
               </div>
             ))}
           </div>
+
+          {/* CRM 3.82.0: the work against the person's shift (timers only, workspace time zone). */}
+          <ShiftReportSection shift={report.shift} period={period} onOpenDay={(d) => update({ period: 'day', date: d })} />
 
           {/* One graph: hours per day (monthly) or hours per task (daily). */}
           {period === 'month' ? (

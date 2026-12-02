@@ -237,8 +237,5 @@ export const LeadsTour: React.FC = () => (
 );
 
 /** Call from Leads header to replay the tour */
-export function restartLeadsTour() {
-  clearLeadsTourCompleted();
-  clearLeadsTourProgress();
-  window.dispatchEvent(new CustomEvent('crm-leads-tour-restart'));
-}
+// CRM 3.84.0: lives in ./leadsTourState.js so pages can restart the tour without loading it.
+export { restartLeadsTour } from './leadsTourState.js';

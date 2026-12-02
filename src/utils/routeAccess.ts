@@ -110,6 +110,8 @@ const EXACT_RULES: Record<string, RouteAccessRule> = {
 const PREFIX_RULES: Array<{ prefix: string; rule: RouteAccessRule }> = [
   { prefix: '/projects', rule: { anyOf: ['crm.projects.read'], label: 'Projects' } },
   { prefix: '/tasks', rule: { anyOf: ['crm.tasks.read'], label: 'Tasks' } },
+  // CRM 3.82.0: Shifts (admins / CRM Managers edit, Project Managers view; the API checks the role).
+  { prefix: '/shifts', rule: { anyOf: ['crm.tasks.read', 'crm.time.read'], denyClient: true, denyRoles: ['crm-employee', 'employee'], label: 'Shifts' } },
   { prefix: '/activities', rule: { anyOf: ['crm.leads.read', 'crm.activities.read', 'crm.dashboard.view'], denyClient: true, label: 'Activity Details' } },
   { prefix: '/leads', rule: { anyOf: ['crm.leads.read'], denyClient: true, label: 'Leads' } },
   {

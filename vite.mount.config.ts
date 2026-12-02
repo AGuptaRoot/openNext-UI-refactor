@@ -67,6 +67,7 @@ function scopeFriendlyCss() {
 /**
  * Library mode keeps whitespace in the ES output (to preserve annotations for a consumer's
  * bundler); our consumer is the browser, so the mount bundle is minified fully (~-30 %).
+ * CRM 3.83.0: every page piece (code splitting) is minified too, not only mount.js.
  */
 function fullyMinifyMount() {
   return {
@@ -75,7 +76,7 @@ function fullyMinifyMount() {
     // After Vite's own (whitespace-keeping) minify pass, so nothing re-prints the output.
     async generateBundle(_options: unknown, bundle: Record<string, { type: string; fileName: string; code?: string }>) {
       for (const item of Object.values(bundle)) {
-        if (item.type !== 'chunk' || item.fileName !== 'mount.js' || !item.code) continue;
+        if (item.type !== 'chunk' || !item.code) continue;
         const out = await transform(item.code, { minify: true, format: 'esm', target: 'es2020', legalComments: 'none' });
         item.code = out.code;
       }
@@ -113,6 +114,17 @@ export default defineConfig({
       entry: fileURLToPath(new URL('./src/mount.tsx', import.meta.url)),
       formats: ['es'],
       fileName: () => 'mount.js',
+    },
+    rollupOptions: {
+      output: {
+        /*
+         * CRM 3.83.0 code splitting: each page (and shared piece) is its own file, downloaded when first needed.
+         * The CMS serves `assets/<name>-<8-char hash>.<ext>` with a one-year immutable cache
+         * (src/app/plugins/[pluginId]/[...file]/route.ts), so a piece is downloaded again only when its
+         * content changes. mount.js keeps its fixed name (the manifest's adminNav entry).
+         */
+        chunkFileNames: 'assets/[name]-[hash].js',
+      },
     },
   },
 });

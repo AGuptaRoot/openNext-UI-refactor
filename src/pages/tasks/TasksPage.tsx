@@ -29,7 +29,8 @@ import { ProjectItem, ProjectMilestone } from '../../types/projects';
 import TaskTemplateModal from '../../components/tasks/TaskTemplateModal';
 import RecurringTasksModal from '../../components/tasks/RecurringTasksModal';
 import { OvertimePromptModal } from '../../components/tasks/OvertimePromptModal';
-import type { OvertimePendingData } from '../../types/timeLogs';
+import type { OvertimePendingData, OvertimeReviewItem } from '../../types/timeLogs';
+import { OvertimeReviewModal } from '../../components/tasks/OvertimeReviewModal';
 import { TaskKanbanView } from '../../components/tasks/TaskKanbanView';
 import { TaskWorkReportsView } from '../../components/tasks/TaskWorkReportsView';
 import { triggerFileDownload } from '../../utils/fileDownload';
@@ -51,7 +52,9 @@ type ViewMode = 'list' | 'kanban' | 'reports';
 
 export const TasksPage: React.FC = () => {
   const { confirm } = useDialog();
-  const { hasPermission, isClient, activeRole, isAdmin } = useAuth();
+  const { hasPermission, isClient, activeRole, isAdmin, user } = useAuth();
+  // CRM 3.82.0: everyone on the staff can open their own work / shift report.
+  const myReportUserId = String(user?.userId || '').trim();
   // Employee work reports: CRM managers and project managers (the server checks the same).
   const canViewWorkReports = !isClient && (isAdmin || activeRole === 'crm-manager' || activeRole === 'project-manager');
   const canWrite = hasPermission('crm.tasks.write') && !isClient;
@@ -104,6 +107,48 @@ export const TasksPage: React.FC = () => {
       active = false;
     };
   }, [overtimeParam, isClient]);
+
+  // CRM 3.76.0: overtime waiting for this user's approval (project leads, managers, admins).
+  const [overtimeReviews, setOvertimeReviews] = useState<OvertimeReviewItem[]>([]);
+  const [reviewItem, setReviewItem] = useState<OvertimeReviewItem | null>(null);
+  const overtimeReviewParam = searchParams.get('overtimeReview');
+
+  const loadOvertimeReviews = React.useCallback(() => {
+    if (isClient) return;
+    crmApi
+      .getOvertimeReviews('Pending')
+      .then((res) => setOvertimeReviews(res.data?.items || []))
+      .catch(() => setOvertimeReviews([]));
+  }, [isClient]);
+
+  useEffect(() => {
+    loadOvertimeReviews();
+  }, [loadOvertimeReviews]);
+
+  useEffect(() => {
+    if (isClient || !overtimeReviewParam) return;
+    let active = true;
+    crmApi
+      .getOvertimeReview(overtimeReviewParam)
+      .then((res) => {
+        if (active && res.data) setReviewItem(res.data);
+      })
+      .catch((err: unknown) => {
+        if (active) notify.error(err instanceof Error ? err.message : 'Overtime not found.');
+      });
+    return () => {
+      active = false;
+    };
+  }, [overtimeReviewParam, isClient]);
+
+  const closeReview = () => {
+    setReviewItem(null);
+    if (searchParams.has('overtimeReview')) {
+      const next = new URLSearchParams(searchParams);
+      next.delete('overtimeReview');
+      setSearchParams(next, { replace: true });
+    }
+  };
 
   // Filters state
   const [selectedProject, setSelectedProject] = useState(() => searchParams.get('projectId') || '');
@@ -732,6 +777,34 @@ export const TasksPage: React.FC = () => {
         </div>
       </header>
 
+      {overtimeReviews.length > 0 && (
+        <section className="rounded-xl border border-amber-200 bg-amber-50 p-4">
+          <h2 className="m-0 mb-2 text-sm font-bold text-amber-900">
+            Overtime waiting for your approval ({overtimeReviews.length})
+          </h2>
+          <ul className="m-0 flex list-none flex-col gap-2 p-0">
+            {overtimeReviews.slice(0, 10).map((o) => (
+              <li
+                key={o._id}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-100 bg-white px-3 py-2 text-xs"
+              >
+                <span className="text-zinc-800">
+                  <strong>{o.employeeName}</strong> · {o.actualDurationMinutes} min · {o.projectName}
+                  {o.taskTitle ? ` · ${o.taskTitle}` : ''}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setReviewItem(o)}
+                  className="inline-flex h-8 cursor-pointer items-center rounded-lg bg-blue-600 px-3 text-xs font-semibold text-white hover:bg-blue-700"
+                >
+                  Review
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       {/* KPI cards */}
       {!showReports && (
       <div data-tour="tasks-kpis" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -791,6 +864,14 @@ export const TasksPage: React.FC = () => {
             >
               <AssessmentOutlinedIcon sx={{ fontSize: 15 }} /> Reports
             </button>
+          )}
+          {!canViewWorkReports && !isClient && myReportUserId && (
+            <Link
+              to={`/tasks/reports/${encodeURIComponent(myReportUserId)}?period=day`}
+              className="inline-flex h-8 items-center gap-1 rounded-md px-3 text-xs font-semibold text-zinc-600 no-underline hover:text-zinc-950"
+            >
+              <AssessmentOutlinedIcon sx={{ fontSize: 15 }} /> My report
+            </Link>
           )}
         </div>
       </div>
@@ -1311,6 +1392,17 @@ export const TasksPage: React.FC = () => {
         }}
         showToast={showToast}
       />
+
+      {reviewItem && (
+        <OvertimeReviewModal
+          item={reviewItem}
+          onClose={closeReview}
+          onReviewed={() => {
+            closeReview();
+            loadOvertimeReviews();
+          }}
+        />
+      )}
 
       {/* Employee Overtime Prompt Modal */}
       {overtimePrompt?.session && (

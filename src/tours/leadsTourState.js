@@ -96,3 +96,10 @@ export function requestLeadDetailTab(tab) {
 export function requestLeadsTourJump(detail) {
   window.dispatchEvent(new CustomEvent('crm-leads-tour-jump', { detail: detail || {} }));
 }
+
+/** Start the leads tour again (the tour downloads when this event fires — components/TourHost.tsx). */
+export function restartLeadsTour() {
+  clearLeadsTourCompleted();
+  clearLeadsTourProgress();
+  window.dispatchEvent(new CustomEvent('crm-leads-tour-restart'));
+}

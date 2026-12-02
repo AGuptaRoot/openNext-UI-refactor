@@ -4,7 +4,7 @@ import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import AddIcon from '@mui/icons-material/Add';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
-import { MemberShiftCell } from '../../components/projects/MemberShiftCell';
+import { MemberEffectiveShift } from '../../components/projects/MemberShiftCell';
 import ArchiveOutlinedIcon from '@mui/icons-material/ArchiveOutlined';
 import UnarchiveOutlinedIcon from '@mui/icons-material/UnarchiveOutlined';
 import CloudUploadOutlinedIcon from '@mui/icons-material/CloudUploadOutlined';
@@ -52,6 +52,14 @@ import { DEFAULT_EXPENSE_CATEGORIES } from '../../types/expenses';
 import { AssignableUser } from '../../types/leads';
 import { ProjectGanttChart } from '../../components/projects/ProjectGanttChart';
 import { LiveLinkModal } from '../../components/projects/LiveLinkModal';
+import ProjectHoursConfirmModal from '../../components/projects/ProjectHoursConfirmModal';
+import {
+  dayOf,
+  readProjectHoursExceeded,
+  taskDateLimits,
+  taskDateProblem,
+  type ProjectHoursExceeded,
+} from '../../utils/projectRules';
 
 type TabId =
   | 'overview'
@@ -293,8 +301,6 @@ export const ProjectDetailPage: React.FC = () => {
   // Members form
   const [memberUserId, setMemberUserId] = useState('');
   const [memberRate, setMemberRate] = useState('0');
-  const [memberShiftStart, setMemberShiftStart] = useState('');
-  const [memberShiftHours, setMemberShiftHours] = useState('');
   const [editingRateUserId, setEditingRateUserId] = useState<string | null>(null);
   const [editingRateValue, setEditingRateValue] = useState('');
 
@@ -303,6 +309,12 @@ export const ProjectDetailPage: React.FC = () => {
 
   // Task modal
   const [taskModal, setTaskModal] = useState<TaskModalState | null>(null);
+  // CRM 3.81.0: "task hours exceed the project hours" answer for the task window.
+  const [hoursPrompt, setHoursPrompt] = useState<{
+    info: ProjectHoursExceeded;
+    taskId?: string;
+    payload: Partial<ProjectTaskSummary> & { projectId?: string; assignedTo?: string; title: string; increaseProjectHours?: boolean };
+  } | null>(null);
 
   // Time log form & modal
   const [tlTaskId, setTlTaskId] = useState('');
@@ -757,14 +769,9 @@ export const ProjectDetailPage: React.FC = () => {
         hourlyRate: Number(memberRate) || 0,
         userName: u?.displayName || u?.name,
         email: u?.email,
-        ...(memberShiftStart && Number(memberShiftHours) > 0
-          ? { shiftStart: memberShiftStart, shiftHours: Number(memberShiftHours), shiftDays: [1, 2, 3, 4, 5, 6] }
-          : {}),
       });
       setMemberUserId('');
       setMemberRate('0');
-      setMemberShiftStart('');
-      setMemberShiftHours('');
       await refreshMembers();
       showToast('Member added');
     } catch (err: unknown) {
@@ -791,13 +798,7 @@ export const ProjectDetailPage: React.FC = () => {
     }
   };
 
-  /** CRM 3.63.0: save a member's shift (start + hours + days); an empty start clears it. */
-  const saveMemberShift = async (userId: string, shift: { shiftStart: string; shiftHours: number; shiftDays: number[] }) => {
-    if (!id || !canWrite || isReadOnly) return;
-    await crmApi.updateProjectMember(id, userId, shift);
-    await refreshMembers();
-    showToast(shift.shiftStart ? 'Shift saved' : 'Shift removed');
-  };
+  // CRM 3.82.0: shifts are set on the Shifts page (one shift per person); the Members tab shows them read only.
 
   const removeMember = async (userId: string) => {
     const target = members.find((m) => m.userId === userId);
@@ -902,6 +903,23 @@ export const ProjectDetailPage: React.FC = () => {
       return;
     }
 
+    // CRM 3.81.0: estimated hours (required on a new task) and date rules; an untouched old date is not checked.
+    const original = taskModal._id ? tasks.find((t) => t._id === taskModal._id) : undefined;
+    const hours = Number(taskModal.hoursEstimate);
+    const hoursChanged = !original || Number(original.hoursEstimate || 0) !== (Number.isFinite(hours) ? hours : 0);
+    if (hoursChanged && !(Number.isFinite(hours) && hours > 0)) {
+      showToast('Estimated work hours are required (more than 0).', 'error');
+      return;
+    }
+    const dateProblem = taskDateProblem(taskModal.startDate, taskModal.dueDate, project, {
+      start: !original || dayOf(original.startDate) !== dayOf(taskModal.startDate),
+      due: !original || dayOf(original.dueDate) !== dayOf(taskModal.dueDate),
+    });
+    if (dateProblem) {
+      showToast(dateProblem, 'error');
+      return;
+    }
+
     const followers = taskModal.followers || [];
 
     const member = members.find((m) => m.userId === taskModal.assigneeId);
@@ -929,24 +947,40 @@ export const ProjectDetailPage: React.FC = () => {
       clientFeedbackStatus: taskModal.clientFeedbackStatus || undefined,
       description: taskModal.description || '',
       followers,
+      ...(hoursChanged ? { hoursEstimate: Math.round(hours * 100) / 100 } : {}),
     };
 
+    await sendTask(taskModal._id, payload);
+  };
+
+  const sendTask = async (
+    taskId: string | undefined,
+    payload: Partial<ProjectTaskSummary> & { projectId?: string; assignedTo?: string; title: string; increaseProjectHours?: boolean }
+  ) => {
+    if (!id) return;
     try {
       setSaving(true);
-      if (taskModal._id) {
-        await crmApi.updateTask(taskModal._id, payload);
+      if (taskId) {
+        await crmApi.updateTask(taskId, payload);
       } else {
         await crmApi.createTask({
           projectId: id,
           ...payload,
         });
       }
+      setHoursPrompt(null);
       setTaskModal(null);
       await refreshTasks();
       await loadCore();
-      showToast(taskModal._id ? 'Task updated' : 'Task created');
+      showToast(taskId ? 'Task updated' : 'Task created');
     } catch (err: unknown) {
-      showToast(err instanceof Error ? err.message : 'Task save failed', 'error');
+      const exceeded = readProjectHoursExceeded(err);
+      if (exceeded && !payload.increaseProjectHours) {
+        setHoursPrompt({ info: exceeded, taskId, payload });
+      } else {
+        setHoursPrompt(null);
+        showToast(err instanceof Error ? err.message : 'Task save failed', 'error');
+      }
     } finally {
       setSaving(false);
     }
@@ -1670,28 +1704,6 @@ export const ProjectDetailPage: React.FC = () => {
                   onChange={(e) => setMemberRate(e.target.value)}
                 />
               </label>
-              <label className="flex flex-col gap-1 w-32">
-                <span className="text-[11px] font-semibold text-zinc-500 uppercase">Shift start</span>
-                <input
-                  type="time"
-                  className={fieldClass}
-                  value={memberShiftStart}
-                  onChange={(e) => setMemberShiftStart(e.target.value)}
-                />
-              </label>
-              <label className="flex flex-col gap-1 w-28">
-                <span className="text-[11px] font-semibold text-zinc-500 uppercase">Shift hours</span>
-                <input
-                  type="number"
-                  min={0.5}
-                  max={16}
-                  step={0.5}
-                  placeholder="e.g. 8"
-                  className={fieldClass}
-                  value={memberShiftHours}
-                  onChange={(e) => setMemberShiftHours(e.target.value)}
-                />
-              </label>
               <button type="button" onClick={addMember} disabled={saving} className={btnPrimary}>
                 <AddIcon sx={{ fontSize: 15 }} />
                 Add
@@ -1792,11 +1804,7 @@ export const ProjectDetailPage: React.FC = () => {
                           )}
                     </td>
                     <td className="px-2 py-2.5">
-                          <MemberShiftCell
-                            shift={{ shiftStart: m.shiftStart, shiftHours: m.shiftHours, shiftDays: m.shiftDays }}
-                            canEdit={canWrite && !isReadOnly}
-                            onSave={(shift) => saveMemberShift(m.userId, shift)}
-                          />
+                          <MemberEffectiveShift shift={m.effectiveShift || null} />
                     </td>
                     <td className="px-2 py-2.5">
                           {canWrite && !isReadOnly && (
@@ -2504,7 +2512,8 @@ export const ProjectDetailPage: React.FC = () => {
                             )}
                           </td>
                           <td className="px-3.5 py-3 text-right whitespace-nowrap">
-                            {canTimeWrite && !isReadOnly && (
+                            {/* CRM 3.86.0: only entries this user may change (own, manager, project lead). */}
+                            {canTimeWrite && !isReadOnly && (tl as { canManage?: boolean }).canManage !== false && (
                               <button
                                 type="button"
                                 onClick={() => removeTimeLog(tl._id)}
@@ -3134,6 +3143,14 @@ export const ProjectDetailPage: React.FC = () => {
       />
 
       {/* Task modal */}
+      {hoursPrompt && (
+        <ProjectHoursConfirmModal
+          info={hoursPrompt.info}
+          saving={saving}
+          onNo={() => setHoursPrompt(null)}
+          onYes={() => void sendTask(hoursPrompt.taskId, { ...hoursPrompt.payload, increaseProjectHours: true })}
+        />
+      )}
       {taskModal && (
         <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/40 p-4 overflow-y-auto">
           <div className="bg-white border border-zinc-300 rounded-xl w-full max-w-lg p-5 flex flex-col gap-3 my-4 shadow-lg max-h-[90vh] overflow-y-auto">
@@ -3254,6 +3271,8 @@ export const ProjectDetailPage: React.FC = () => {
                 <input
                   type="date"
                   className={fieldClass}
+                  min={taskModal._id ? undefined : taskDateLimits(project).min}
+                  max={taskDateLimits(project).max}
                   value={toDateInput(taskModal.startDate)}
                   onChange={(e) => setTaskModal({ ...taskModal, startDate: e.target.value })}
                   disabled={!canTaskWrite || isReadOnly}
@@ -3264,12 +3283,41 @@ export const ProjectDetailPage: React.FC = () => {
               <input
                 type="date"
                 className={fieldClass}
+                  min={taskModal._id ? undefined : taskDateLimits(project).min}
+                  max={taskDateLimits(project).max}
                   value={toDateInput(taskModal.dueDate)}
                 onChange={(e) => setTaskModal({ ...taskModal, dueDate: e.target.value })}
                   disabled={!canTaskWrite || isReadOnly}
               />
             </label>
             </div>
+
+            <label className="flex flex-col gap-1">
+              <span className="text-[11px] font-semibold text-zinc-500 uppercase">
+                Estimated work hours{taskModal._id ? '' : ' *'}
+              </span>
+              <input
+                type="number"
+                min="0.25"
+                step="0.25"
+                className={fieldClass}
+                placeholder="e.g. 8"
+                value={taskModal.hoursEstimate ?? ''}
+                onChange={(e) =>
+                  setTaskModal({
+                    ...taskModal,
+                    hoursEstimate: e.target.value === '' ? undefined : Number(e.target.value),
+                  })
+                }
+                disabled={!canTaskWrite || isReadOnly}
+              />
+              {Number(project?.hoursEstimate) > 0 && (
+                <span className="text-[11px] text-zinc-500">
+                  Project estimated hours: {project?.hoursEstimate}h
+                  {project?.deadline ? ` · Project due ${dayOf(project.deadline)}` : ''}
+                </span>
+              )}
+            </label>
 
             <label className="flex items-center gap-2 cursor-pointer select-none">
               <input

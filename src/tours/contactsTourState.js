@@ -106,3 +106,10 @@ export function firstContactDetailPath() {
   }
   return null;
 }
+
+/** Start the contacts tour again (the tour downloads when this event fires — components/TourHost.tsx). */
+export function restartContactsTour() {
+  clearContactsTourCompleted();
+  clearContactsTourProgress();
+  window.dispatchEvent(new CustomEvent('crm-contacts-tour-restart'));
+}

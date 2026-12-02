@@ -16,7 +16,7 @@ import {
 } from '../../types/contacts';
 import { ListPager } from '../../components/common/ListPager';
 import { TourButton } from '../../ui/tour';
-import { restartContactsTour } from '../../tours/ContactsTour';
+import { restartContactsTour } from '../../tours/contactsTourState.js';
 
 const PAGE_SIZE = 20;
 

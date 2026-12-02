@@ -25,6 +25,14 @@ import {
 } from '../../utils/projectAssigneeOptions';
 import { canCreateTasks, isEmployeeRole } from '../../utils/permissions';
 import { useNotifyMessage } from '@/components/notifications';
+import ProjectHoursConfirmModal from '../../components/projects/ProjectHoursConfirmModal';
+import {
+  localDateTimeToIso,
+  readProjectHoursExceeded,
+  taskDateLimits,
+  taskDateProblem,
+  type ProjectHoursExceeded,
+} from '../../utils/projectRules';
 
 const fieldClass =
   'h-10 w-full box-border rounded-lg border border-zinc-300 bg-white px-3 text-sm outline-none focus:border-zinc-500 text-zinc-900';
@@ -51,6 +59,12 @@ export const TaskCreatePage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   useNotifyMessage(error, 'error', () => setError(''));
+  // CRM 3.81.0: estimated work hours + "increase the project hours?" answer.
+  const [hoursInput, setHoursInput] = useState('');
+  const [hoursPrompt, setHoursPrompt] = useState<{
+    info: ProjectHoursExceeded;
+    payload: Parameters<typeof crmApi.createTask>[0];
+  } | null>(null);
 
   // Form state
   const [form, setForm] = useState<TaskCreateInput>({
@@ -243,31 +257,56 @@ export const TaskCreatePage: React.FC = () => {
       return setError('Recurring interval must be greater than zero. Total cycles may be 0 for infinite.');
     }
 
+    const hours = Number(hoursInput);
+    if (!hoursInput.trim() || !Number.isFinite(hours) || hours <= 0) {
+      return setError('Estimated work hours are required (more than 0).');
+    }
+    const dateProblem = taskDateProblem(form.startDate, form.dueDate, selectedProject);
+    if (dateProblem) return setError(dateProblem);
+
     const cleanSubtasks = customSubtasks
       .filter((st) => st.title.trim().length > 0)
       .map((st) => ({ title: st.title.trim(), description: st.description?.trim() || '' }));
 
+    await saveTask({
+      ...form,
+      title: form.title.trim(),
+      assignedTo: isEmployee ? myUserId : form.assignedTo,
+      hoursEstimate: Math.round(hours * 100) / 100,
+      dueDate: localDateTimeToIso(form.dueDate),
+      startDate: form.startDate || null,
+      milestoneId: form.milestoneId || null,
+      dependsOnTaskId: form.dependsOnTaskId || null,
+      templateId: form.templateId || null,
+      recurringNextDate: form.recurringNextDate || null,
+      subtasks: cleanSubtasks,
+    });
+  };
+
+  const saveTask = async (payload: Parameters<typeof crmApi.createTask>[0]) => {
     setSaving(true);
     try {
-      const response = await crmApi.createTask({
-        ...form,
-        title: form.title.trim(),
-        assignedTo: isEmployee ? myUserId : form.assignedTo,
-        dueDate: form.dueDate || null,
-        startDate: form.startDate || null,
-        milestoneId: form.milestoneId || null,
-        dependsOnTaskId: form.dependsOnTaskId || null,
-        templateId: form.templateId || null,
-        recurringNextDate: form.recurringNextDate || null,
-        subtasks: cleanSubtasks,
-      });
+      const response = await crmApi.createTask(payload);
+      setHoursPrompt(null);
       navigate(`/tasks/${response.data._id}`);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Failed to create task');
+      const exceeded = readProjectHoursExceeded(reason);
+      if (exceeded && !payload.increaseProjectHours) {
+        setHoursPrompt({ info: exceeded, payload });
+      } else {
+        setHoursPrompt(null);
+        setError(reason instanceof Error ? reason.message : 'Failed to create task');
+      }
     } finally {
       setSaving(false);
     }
   };
+
+  const selectedProject = useMemo(
+    () => projects.find((p) => p._id === form.projectId) || null,
+    [projects, form.projectId]
+  );
+  const dateLimits = taskDateLimits(selectedProject);
 
   const projectTasks = useMemo(() => {
     return tasks.filter((t) => !form.projectId || t.projectId === form.projectId);
@@ -296,6 +335,14 @@ export const TaskCreatePage: React.FC = () => {
 
   return (
     <div data-tour="tasks-create-form" className="flex w-full flex-col gap-5">
+      {hoursPrompt && (
+        <ProjectHoursConfirmModal
+          info={hoursPrompt.info}
+          saving={saving}
+          onNo={() => setHoursPrompt(null)}
+          onYes={() => void saveTask({ ...hoursPrompt.payload, increaseProjectHours: true })}
+        />
+      )}
       <Link
         to="/tasks"
         className="inline-flex w-fit items-center gap-1.5 text-sm font-semibold text-zinc-600 no-underline hover:text-zinc-950 transition-colors"
@@ -576,13 +623,53 @@ export const TaskCreatePage: React.FC = () => {
               </label>
 
               <label>
+                <span className={labelClass}>Estimated Work Hours *</span>
+                <input
+                  type="number"
+                  min="0.25"
+                  step="0.25"
+                  required
+                  className={fieldClass}
+                  placeholder="e.g. 8"
+                  value={hoursInput}
+                  onChange={(e) => setHoursInput(e.target.value)}
+                />
+                {selectedProject && Number(selectedProject.hoursEstimate) > 0 && (
+                  <p className="mt-1.5 mb-0 text-[11px] text-zinc-500">
+                    Project estimated hours: {selectedProject.hoursEstimate}h
+                  </p>
+                )}
+              </label>
+
+              <label>
+                <span className={labelClass}>Start Date</span>
+                <input
+                  type="date"
+                  className={fieldClass}
+                  min={dateLimits.min}
+                  max={dateLimits.max}
+                  value={form.startDate || ''}
+                  onChange={(e) => update('startDate', e.target.value)}
+                />
+              </label>
+
+              <label>
                 <span className={labelClass}>Due Date &amp; Time</span>
                 <input
                   type="datetime-local"
                   className={fieldClass}
+                  min={`${form.startDate && form.startDate > dateLimits.min ? form.startDate : dateLimits.min}T00:00`}
+                  max={dateLimits.max ? `${dateLimits.max}T23:59` : undefined}
                   value={form.dueDate || ''}
                   onChange={(e) => update('dueDate', e.target.value)}
                 />
+                {selectedProject && (selectedProject.startDate || selectedProject.deadline) && (
+                  <p className="mt-1.5 mb-0 text-[11px] text-zinc-500">
+                    Must be within the project dates
+                    {selectedProject.startDate ? ` from ${String(selectedProject.startDate).slice(0, 10)}` : ''}
+                    {selectedProject.deadline ? ` until ${String(selectedProject.deadline).slice(0, 10)}` : ''}.
+                  </p>
+                )}
               </label>
             </div>
           </section>

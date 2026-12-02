@@ -1,4 +1,6 @@
 import React, { useState } from 'react';
+import { Link } from 'react-router-dom';
+import type { ShiftInfo } from '../../types/shifts';
 
 /**
  * CRM 3.63.0 — a project member's shift on the Members tab: start time + hours + week days.
@@ -149,6 +151,34 @@ export const MemberShiftCell: React.FC<Props> = ({ shift, canEdit, onSave }) => 
         ) : null}
       </div>
       {error ? <span className="text-[11px] text-red-700">{error}</span> : null}
+    </div>
+  );
+};
+
+/**
+ * CRM 3.82.0 — the member's ONE shift (Shifts page → role default → old per-project shift), read only on the
+ * Members tab, with a link to the Shifts page where admins and CRM Managers change it.
+ */
+export const MemberEffectiveShift: React.FC<{ shift: ShiftInfo | null }> = ({ shift }) => {
+  const source = shift ? ({ user: 'own shift', role: 'role default', project: 'old project shift' } as Record<string, string>)[shift.source] || '' : '';
+  return (
+    <div className="text-xs">
+      {shift ? (
+        <>
+          <div className="font-semibold text-zinc-900">
+            {shift.label} <span className="font-normal text-zinc-500">· {Math.round(shift.dailyHours * 100) / 100} h</span>
+          </div>
+          <div className="text-zinc-500">
+            {shift.daysLabel}
+            {source ? ` · ${source}` : ''}
+          </div>
+        </>
+      ) : (
+        <span className="text-zinc-400">No shift</span>
+      )}
+      <Link to="/shifts?tab=employees" className="text-[11px] font-semibold text-blue-600 no-underline hover:underline">
+        Edit in Shifts
+      </Link>
     </div>
   );
 };

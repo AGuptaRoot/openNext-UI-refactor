@@ -45,6 +45,7 @@ export interface TaskComment {
 export interface TaskItem {
   _id: string;
   projectId: string;
+  hoursEstimate?: number;
   projectName?: string;
   title: string;
   status: TaskStatus;
@@ -99,6 +100,10 @@ export interface TaskItem {
 export interface TaskCreateInput {
   projectId: string;
   title: string;
+  /** CRM 3.81.0: estimated work hours (required on a new task in a real project). */
+  hoursEstimate?: number;
+  /** CRM 3.81.0: "Yes, increase the project hours" answer (Admin / Project Manager / project lead). */
+  increaseProjectHours?: boolean;
   status?: TaskStatus;
   priority?: TaskPriority;
   assignedTo?: string;

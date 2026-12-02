@@ -80,6 +80,10 @@ export interface WorkReportLogRow {
 
 export interface EmployeeWorkReport {
   employee: { userId: string; name: string };
+  /** CRM 3.82.0: the viewer opened their own report. */
+  ownReport?: boolean;
+  /** CRM 3.82.0: the work compared with the person's shift (workspace time zone). */
+  shift?: import('./shifts').ShiftReportSection | null;
   period: 'day' | 'month';
   key: string;
   from: string;

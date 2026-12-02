@@ -96,7 +96,11 @@ function formatReminderScheduleSummary(
 export const TaskDetailPage: React.FC = () => {
   const { id = '' } = useParams();
   const navigate = useNavigate();
-  const { hasPermission, isClient, activeRole } = useAuth();
+  const { hasPermission, isClient, activeRole, user, isAdmin } = useAuth();
+  // Same rule as the server: only the assigned person (or an admin, for the timer) acts on a task.
+  const myUserId = String(user?.userId || '').trim().toLowerCase();
+  const isTimerAdmin =
+    Boolean(isAdmin) || ['crm-manager', 'tenant-admin', 'admin', 'super-admin'].includes(String(activeRole || '').toLowerCase());
   const canWrite = hasPermission('crm.tasks.write') && !isClient;
   const canManageTasks = canFullyManageTasks({
     hasTaskWrite: canWrite,
@@ -178,6 +182,11 @@ export const TaskDetailPage: React.FC = () => {
     activeTimer && (activeTimer.taskId === id || String(activeTimer.taskId) === String(id))
   );
   const activeCheckIn = isCurrentTaskActive ? activeTimer : null;
+  const isMyTask = Boolean(myUserId) && String(task?.assignedTo || '').trim().toLowerCase() === myUserId;
+  // Start Timer: assignee or admin. A timer already running here is always shown so it can be stopped.
+  const showTimer = canLogTime && (isMyTask || isTimerAdmin || Boolean(activeCheckIn));
+  // Request Due Date Change: only the assigned employee (managers edit the date directly).
+  const showDueDateRequest = !isClient && !canManageTasks && isMyTask;
 
   // Modals and Drafts state
   const [editModalOpen, setEditModalOpen] = useState(false);
@@ -962,7 +971,7 @@ export const TaskDetailPage: React.FC = () => {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {canLogTime && (
+            {showTimer && (
               <button
                 type="button"
                 data-tour="tasks-timer-btn"
@@ -992,7 +1001,7 @@ export const TaskDetailPage: React.FC = () => {
               <RefreshIcon sx={{ fontSize: 16 }} />
             </button>
 
-            {!isClient && canWrite && (
+            {showDueDateRequest && (
               <button
                 type="button"
                 disabled={hasPendingDueDateRequest}
@@ -1852,7 +1861,7 @@ export const TaskDetailPage: React.FC = () => {
                   </div>
                 </div>
 
-                {canLogTime && (
+                {showTimer && (
                   <button
                     type="button"
                     disabled={saving}
@@ -2006,7 +2015,14 @@ export const TaskDetailPage: React.FC = () => {
                               <td className="px-4 py-2.5 text-zinc-600">
                                 {tl.workDate || tl.date || '—'}
                               </td>
-                              <td className="px-4 py-2.5 font-bold text-zinc-900">{h.toFixed(1)}</td>
+                              <td className="px-4 py-2.5 font-bold text-zinc-900">
+                                {h.toFixed(1)}
+                                {tl.uncountedReason ? (
+                                  <span className="ml-1.5 rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-800">
+                                    Not counted: {tl.uncountedReason}
+                                  </span>
+                                ) : null}
+                              </td>
                               <td className="px-4 py-2.5 text-zinc-600">{formatMoney(r)}</td>
                               <td className="px-4 py-2.5 font-bold text-emerald-700">
                                 {formatMoney(totalAmt)}
@@ -2570,7 +2586,7 @@ export const TaskDetailPage: React.FC = () => {
             </h4>
             <div className="grid grid-cols-1 gap-2">
               {/* Quick Timer Button */}
-              {canLogTime && (
+              {showTimer && (
               <button
                 type="button"
                 disabled={saving}

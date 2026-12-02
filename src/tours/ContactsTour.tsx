@@ -236,8 +236,5 @@ export const ContactsTour: React.FC = () => (
   </TourErrorBoundary>
 );
 
-export function restartContactsTour() {
-  clearContactsTourCompleted();
-  clearContactsTourProgress();
-  window.dispatchEvent(new CustomEvent('crm-contacts-tour-restart'));
-}
+// CRM 3.84.0: lives in ./contactsTourState.js so pages can restart the tour without loading it.
+export { restartContactsTour } from './contactsTourState.js';

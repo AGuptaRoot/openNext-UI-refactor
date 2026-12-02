@@ -11,56 +11,76 @@ import { DialogProvider } from './context/DialogContext';
 import { Layout } from './components/Layout';
 import { Guarded } from './components/auth/RequirePermission';
 import { evaluateRouteAccess } from './utils/routeAccess';
-import { DashboardPage } from './pages/dashboard';
-import { LeadsPage, LeadCreatePage, LeadDetailPage } from './pages/leads';
-import { ActivityDetailPage } from './pages/activities';
 import { useActivityLocationTracker } from './hooks/useActivityLocationTracker';
-import { ContactsPage, ContactCreatePage, ContactDetailPage } from './pages/contacts';
-import { ReportsPage } from './pages/reports';
-import { ClientsPage, ClientCreatePage, ClientDetailPage } from './pages/clients';
-import { OpportunitiesPage, OpportunityCreatePage, OpportunityDetailPage } from './pages/opportunities';
-import {
-  ProjectsPage,
-  ProjectCreatePage,
-  ProjectEditPage,
-  ProjectDetailPage,
-} from './pages/projects';
-import { TasksPage, TaskCreatePage, TaskDetailPage, EmployeeWorkReportPage } from './pages/tasks';
-import { TimeLogsPage } from './pages/time-logs';
-import { AlertsPage } from './pages/alerts/AlertsPage';
-import { ExpensesPage, ExpenseCreatePage, ExpenseDetailPage } from './pages/expenses';
-import {
-  QuotationsPage,
-  QuotationCreatePage,
-  QuotationDetailPage,
-  QuotationTemplatesPage,
-  QuotationTemplateCreatePage,
-  QuotationTemplatesGate,
-} from './pages/quotations';
-import {
-  InvoicesPage,
-  InvoiceCreatePage,
-  InvoiceDetailPage,
-  InvoiceEditPage,
-  InvoiceTemplatesPage,
-  InvoiceTemplateCreatePage,
-} from './pages/invoices';
-import { GuidedInvoicePage } from './pages/invoices/GuidedInvoicePage';
-import { PaymentsPage, PaymentCreatePage, PaymentDetailPage } from './pages/payments';
-import { CashBookPage } from './pages/cashbook/CashBookPage';
-import { ReconciliationPage } from './pages/reconciliation/ReconciliationPage';
-import { GstReportsPage } from './pages/gst-reports/GstReportsPage';
-import { SalesOrdersPage, SalesOrderCreatePage, SalesOrderDetailPage } from './pages/sales-orders';
-import { SamplesPage, SampleCreatePage, SampleRequestDetailPage } from './pages/samples';
-import { ExtensionPage } from './pages/extensions/ExtensionPage';
-import { TicketsPage, TicketCreatePage, TicketDetailPage } from './pages/tickets';
-import { CustomerSuccessPage } from './pages/customer-success';
-import { MarketingPage } from './pages/marketing';
-import { SettingsPage } from './pages/settings';
-import { AuditPage } from './pages/audit';
-import { DataQualityPage } from './pages/data-quality';
-import { AnalyticsAiPage } from './pages/analytics-ai';
 import { CrmSnackbarHost } from './components/notifications';
+import { lazyPage } from './utils/lazyPage';
+import { RouteBoundary } from './components/common/RouteBoundary';
+
+// CRM 3.83.0: pages load when their route is first opened (code splitting; see utils/lazyPage.ts).
+const DashboardPage = lazyPage(() => import('./pages/dashboard'), 'DashboardPage');
+const LeadsPage = lazyPage(() => import('./pages/leads'), 'LeadsPage');
+const LeadCreatePage = lazyPage(() => import('./pages/leads'), 'LeadCreatePage');
+const LeadDetailPage = lazyPage(() => import('./pages/leads'), 'LeadDetailPage');
+const ActivityDetailPage = lazyPage(() => import('./pages/activities'), 'ActivityDetailPage');
+const ContactsPage = lazyPage(() => import('./pages/contacts'), 'ContactsPage');
+const ContactCreatePage = lazyPage(() => import('./pages/contacts'), 'ContactCreatePage');
+const ContactDetailPage = lazyPage(() => import('./pages/contacts'), 'ContactDetailPage');
+const ReportsPage = lazyPage(() => import('./pages/reports'), 'ReportsPage');
+const ClientsPage = lazyPage(() => import('./pages/clients'), 'ClientsPage');
+const ClientCreatePage = lazyPage(() => import('./pages/clients'), 'ClientCreatePage');
+const ClientDetailPage = lazyPage(() => import('./pages/clients'), 'ClientDetailPage');
+const OpportunitiesPage = lazyPage(() => import('./pages/opportunities'), 'OpportunitiesPage');
+const OpportunityCreatePage = lazyPage(() => import('./pages/opportunities'), 'OpportunityCreatePage');
+const OpportunityDetailPage = lazyPage(() => import('./pages/opportunities'), 'OpportunityDetailPage');
+const ProjectsPage = lazyPage(() => import('./pages/projects'), 'ProjectsPage');
+const ProjectCreatePage = lazyPage(() => import('./pages/projects'), 'ProjectCreatePage');
+const ProjectEditPage = lazyPage(() => import('./pages/projects'), 'ProjectEditPage');
+const ProjectDetailPage = lazyPage(() => import('./pages/projects'), 'ProjectDetailPage');
+const TasksPage = lazyPage(() => import('./pages/tasks'), 'TasksPage');
+const TaskCreatePage = lazyPage(() => import('./pages/tasks'), 'TaskCreatePage');
+const TaskDetailPage = lazyPage(() => import('./pages/tasks'), 'TaskDetailPage');
+const EmployeeWorkReportPage = lazyPage(() => import('./pages/tasks'), 'EmployeeWorkReportPage');
+const TimeLogsPage = lazyPage(() => import('./pages/time-logs'), 'TimeLogsPage');
+const ShiftsPage = lazyPage(() => import('./pages/shifts/ShiftsPage'), 'ShiftsPage');
+const AlertsPage = lazyPage(() => import('./pages/alerts/AlertsPage'), 'AlertsPage');
+const ExpensesPage = lazyPage(() => import('./pages/expenses'), 'ExpensesPage');
+const ExpenseCreatePage = lazyPage(() => import('./pages/expenses'), 'ExpenseCreatePage');
+const ExpenseDetailPage = lazyPage(() => import('./pages/expenses'), 'ExpenseDetailPage');
+const QuotationsPage = lazyPage(() => import('./pages/quotations'), 'QuotationsPage');
+const QuotationCreatePage = lazyPage(() => import('./pages/quotations'), 'QuotationCreatePage');
+const QuotationDetailPage = lazyPage(() => import('./pages/quotations'), 'QuotationDetailPage');
+const QuotationTemplatesPage = lazyPage(() => import('./pages/quotations'), 'QuotationTemplatesPage');
+const QuotationTemplateCreatePage = lazyPage(() => import('./pages/quotations'), 'QuotationTemplateCreatePage');
+const QuotationTemplatesGate = lazyPage(() => import('./pages/quotations'), 'QuotationTemplatesGate');
+const InvoicesPage = lazyPage(() => import('./pages/invoices'), 'InvoicesPage');
+const InvoiceCreatePage = lazyPage(() => import('./pages/invoices'), 'InvoiceCreatePage');
+const InvoiceDetailPage = lazyPage(() => import('./pages/invoices'), 'InvoiceDetailPage');
+const InvoiceEditPage = lazyPage(() => import('./pages/invoices'), 'InvoiceEditPage');
+const InvoiceTemplatesPage = lazyPage(() => import('./pages/invoices'), 'InvoiceTemplatesPage');
+const InvoiceTemplateCreatePage = lazyPage(() => import('./pages/invoices'), 'InvoiceTemplateCreatePage');
+const GuidedInvoicePage = lazyPage(() => import('./pages/invoices/GuidedInvoicePage'), 'GuidedInvoicePage');
+const PaymentsPage = lazyPage(() => import('./pages/payments'), 'PaymentsPage');
+const PaymentCreatePage = lazyPage(() => import('./pages/payments'), 'PaymentCreatePage');
+const PaymentDetailPage = lazyPage(() => import('./pages/payments'), 'PaymentDetailPage');
+const CashBookPage = lazyPage(() => import('./pages/cashbook/CashBookPage'), 'CashBookPage');
+const ReconciliationPage = lazyPage(() => import('./pages/reconciliation/ReconciliationPage'), 'ReconciliationPage');
+const GstReportsPage = lazyPage(() => import('./pages/gst-reports/GstReportsPage'), 'GstReportsPage');
+const SalesOrdersPage = lazyPage(() => import('./pages/sales-orders'), 'SalesOrdersPage');
+const SalesOrderCreatePage = lazyPage(() => import('./pages/sales-orders'), 'SalesOrderCreatePage');
+const SalesOrderDetailPage = lazyPage(() => import('./pages/sales-orders'), 'SalesOrderDetailPage');
+const SamplesPage = lazyPage(() => import('./pages/samples'), 'SamplesPage');
+const SampleCreatePage = lazyPage(() => import('./pages/samples'), 'SampleCreatePage');
+const SampleRequestDetailPage = lazyPage(() => import('./pages/samples'), 'SampleRequestDetailPage');
+const ExtensionPage = lazyPage(() => import('./pages/extensions/ExtensionPage'), 'ExtensionPage');
+const TicketsPage = lazyPage(() => import('./pages/tickets'), 'TicketsPage');
+const TicketCreatePage = lazyPage(() => import('./pages/tickets'), 'TicketCreatePage');
+const TicketDetailPage = lazyPage(() => import('./pages/tickets'), 'TicketDetailPage');
+const CustomerSuccessPage = lazyPage(() => import('./pages/customer-success'), 'CustomerSuccessPage');
+const MarketingPage = lazyPage(() => import('./pages/marketing'), 'MarketingPage');
+const SettingsPage = lazyPage(() => import('./pages/settings'), 'SettingsPage');
+const AuditPage = lazyPage(() => import('./pages/audit'), 'AuditPage');
+const DataQualityPage = lazyPage(() => import('./pages/data-quality'), 'DataQualityPage');
+const AnalyticsAiPage = lazyPage(() => import('./pages/analytics-ai'), 'AnalyticsAiPage');
 
 function resolveClientHomeRoute(): string {
   return '/projects';
@@ -187,6 +207,7 @@ export const App: React.FC<AppProps> = ({ router = 'hash', initialPath = '/' }) 
             <ActivityTrackerRoot />
             <Router>
               <Layout>
+              <RouteBoundary>
               <Routes>
               <Route path="/dashboard" element={<Guarded><DashboardPage /></Guarded>} />
               <Route path="/reports" element={<Guarded><ReportsPage /></Guarded>} />
@@ -220,6 +241,7 @@ export const App: React.FC<AppProps> = ({ router = 'hash', initialPath = '/' }) 
               <Route path="/tasks/:id" element={<Guarded><TaskDetailPage /></Guarded>} />
 
               <Route path="/time-logs" element={<Guarded><TimeLogsPage /></Guarded>} />
+              <Route path="/shifts" element={<Guarded><ShiftsPage /></Guarded>} />
               <Route path="/alerts" element={<Guarded><AlertsPage /></Guarded>} />
 
               <Route path="/expenses" element={<Guarded><ExpensesPage /></Guarded>} />
@@ -276,6 +298,7 @@ export const App: React.FC<AppProps> = ({ router = 'hash', initialPath = '/' }) 
               <Route path="/" element={<InitialRouteRedirect />} />
               <Route path="*" element={<UnmigratedRouteFallback />} />
             </Routes>
+              </RouteBoundary>
               </Layout>
             </Router>
           </TimerProvider>

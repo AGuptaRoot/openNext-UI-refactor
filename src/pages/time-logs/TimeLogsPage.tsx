@@ -8,6 +8,7 @@ import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import { crmApi } from '../../services/api';
 import { useDialog } from '../../context/DialogContext';
+import { useAuth } from '../../context/AuthContext';
 import { useNotifyMessage } from '@/components/notifications';
 import { ListPager, type ListPaginationMeta } from '../../components/common/ListPager';
 import { TaskItem } from '../../types/tasks';
@@ -181,6 +182,26 @@ function emptyForm(overrides: Partial<{
 
 export const TimeLogsPage: React.FC = () => {
   const { alert, confirm } = useDialog();
+  // CRM 3.85.0: a running timer in the list is "mine" only when I started it.
+  const { user, isAdmin, activeRole } = useAuth();
+  const myUserId = String(user?.userId || '').trim();
+  const isMine = useCallback(
+    (item: TimeLogItem | null | undefined) =>
+      Boolean(item && myUserId && String(item.createdBy || item.userId || '').trim() === myUserId),
+    [myUserId]
+  );
+  // Admins / CRM Managers / Project Managers may stop a team member's timer (the server also allows a project
+  // lead, and refuses everyone else).
+  const canStopOthers =
+    Boolean(isAdmin) || ['crm-manager', 'tenant-admin', 'admin', 'project-manager'].includes(String(activeRole || ''));
+  const [checkoutTarget, setCheckoutTarget] = useState<TimeLogItem | null>(null);
+  // CRM 3.86.0: the server marks each row (canManage) — owner, admins, a Project Manager on the project or the
+  // project lead. Approving stays with admins / CRM Managers (the server rule). Overtime has its own review.
+  const canManageRow = useCallback(
+    (item: TimeLogItem) => (typeof item.canManage === 'boolean' ? item.canManage : isMine(item) || canStopOthers),
+    [isMine, canStopOthers]
+  );
+  const canApprove = Boolean(isAdmin) || ['crm-manager', 'tenant-admin', 'admin'].includes(String(activeRole || ''));
   const settingsCurrency = useDefaultCurrency();
   const [view, setView] = useState<ViewMode>('list');
   const [items, setItems] = useState<TimeLogItem[]>([]);
@@ -324,16 +345,18 @@ export const TimeLogsPage: React.FC = () => {
   }, [view, loadList, loadWeek]);
 
   const runningFromList = useMemo(
-    () => items.find((item) => item.status === 'Running') || null,
-    [items]
+    () => items.find((item) => item.status === 'Running' && isMine(item)) || null,
+    [items, isMine]
   );
   const running = activeTimer || runningFromList;
 
+  // The clock ticks while my timer runs, or while any running row is shown (a team member's timer).
+  const anyRunningRow = useMemo(() => items.some((item) => item.status === 'Running'), [items]);
   useEffect(() => {
-    if (!running) return;
+    if (!running && !anyRunningRow) return;
     const id = window.setInterval(() => setTick((n) => n + 1), 1000);
     return () => clearInterval(id);
-  }, [running]);
+  }, [running, anyRunningRow]);
 
   useEffect(() => {
     const onTourView = (e: Event) => {
@@ -448,8 +471,9 @@ export const TimeLogsPage: React.FC = () => {
   const openCheckout = (log?: TimeLogItem | null) => {
     const target = log || running;
     if (!target) return;
-    setActiveTimer(target);
-    setCheckoutNotes(target.description || target.note || '');
+    // 3.85.0: the timer being stopped (mine, or a team member's for a manager) — never stored as MY timer.
+    setCheckoutTarget(target);
+    setCheckoutNotes(isMine(target) ? target.description || target.note || '' : '');
     setModal('checkout');
     setError('');
   };
@@ -537,20 +561,25 @@ export const TimeLogsPage: React.FC = () => {
   };
 
   const submitCheckout = async () => {
-    if (!running) return;
+    const target = checkoutTarget || running;
+    if (!target) return;
     setSaving(true);
     try {
       const checkOutRes = await crmApi.checkOut({
-        timeLogId: running._id,
+        timeLogId: target._id,
         description: checkoutNotes,
       });
       setModal(null);
       setCheckoutNotes('');
-      window.dispatchEvent(
-        new CustomEvent('crm:timer-changed', {
-          detail: { activeTimer: null, action: 'check-out', completed: checkOutRes.data },
-        })
-      );
+      setCheckoutTarget(null);
+      // Only my own timer changes the CRM's timer (header, task pages); a team member's does not.
+      if (isMine(target)) {
+        window.dispatchEvent(
+          new CustomEvent('crm:timer-changed', {
+            detail: { activeTimer: null, action: 'check-out', completed: checkOutRes.data },
+          })
+        );
+      }
       await refreshAfterAction();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Failed to check out');
@@ -1252,7 +1281,7 @@ export const TimeLogsPage: React.FC = () => {
                         </td>
                         <td className="p-3 text-right whitespace-nowrap">
                           <div className="inline-flex flex-wrap justify-end gap-1">
-                            {item.status === 'Running' && (
+                            {item.status === 'Running' && canManageRow(item) && (
                               <button
                                 type="button"
                                 onClick={() => openCheckout(item)}
@@ -1262,7 +1291,9 @@ export const TimeLogsPage: React.FC = () => {
                               </button>
                             )}
                             {(approval === 'Draft' || approval === 'Rejected') &&
-                              item.status !== 'Running' && (
+                              item.status !== 'Running' &&
+                              item.sessionType !== 'overtime' &&
+                              canManageRow(item) && (
                                 <button
                                   type="button"
                                   onClick={() => setApproval(item._id, 'submit')}
@@ -1271,7 +1302,7 @@ export const TimeLogsPage: React.FC = () => {
                                   Submit
                                 </button>
                               )}
-                            {approval === 'Pending' && item.status !== 'Running' && (
+                            {approval === 'Pending' && item.status !== 'Running' && item.sessionType !== 'overtime' && canApprove && (
                               <>
                                 <button
                                   type="button"
@@ -1289,7 +1320,10 @@ export const TimeLogsPage: React.FC = () => {
                                 </button>
                               </>
                             )}
-                            {!item.isLocked && item.status !== 'Running' && (
+                            {!item.isLocked &&
+                              item.status !== 'Running' &&
+                              canManageRow(item) &&
+                              (item.sessionType !== 'overtime' || canApprove) && (
                               <button
                                 type="button"
                                 onClick={() => remove(item)}
@@ -1520,7 +1554,7 @@ export const TimeLogsPage: React.FC = () => {
         </div>
       )}
 
-      {modal === 'checkout' && running && (
+      {modal === 'checkout' && checkoutTarget && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/40 p-4"
           onMouseDown={(e) => {
@@ -1529,18 +1563,23 @@ export const TimeLogsPage: React.FC = () => {
         >
           <div className="w-full max-w-lg rounded-2xl border border-zinc-200 bg-white p-5 shadow-xl">
             <h2 className="mt-0 mb-3 text-lg font-bold">Check Out & Log Time</h2>
+            {!isMine(checkoutTarget) && (
+              <div className="mb-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                This is <strong>{timeLogMemberName(checkoutTarget)}</strong>'s timer. Stopping it ends their session.
+              </div>
+            )}
             <div className="mb-3 rounded-xl border border-emerald-100 bg-emerald-50 px-4 py-3 text-center">
               <div className="font-mono text-3xl font-bold text-emerald-800">
-                {formatElapsedHHMMSS(checkInIso(running), tick)}
+                {formatElapsedHHMMSS(checkInIso(checkoutTarget), tick)}
               </div>
               <div className="mt-1 text-xs font-semibold text-emerald-900">
-                Duration: {formatElapsedReadable(checkInIso(running), tick)}
+                Duration: {formatElapsedReadable(checkInIso(checkoutTarget), tick)}
               </div>
             </div>
             <div className="mb-4 rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700 checkout-session-summary">
-              <div className="font-semibold">{displayLabel(running.taskTitle)}</div>
+              <div className="font-semibold">{displayLabel(checkoutTarget.taskTitle)}</div>
               <div className="text-xs text-slate-500">
-                {displayLabel(running.projectName)} · Started {formatClock(checkInIso(running))}
+                {displayLabel(checkoutTarget.projectName)} · Started {formatClock(checkInIso(checkoutTarget))}
               </div>
             </div>
             <label className="block">

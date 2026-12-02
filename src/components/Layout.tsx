@@ -10,38 +10,20 @@ import { notifyHostNavChanged, syncParentSidebarExtensionPages } from '../utils/
 import { removeSidebarSettingsNav, syncSidebarSettingsNav } from '../utils/cmsSidebarSettingsNav';
 import { syncSidebarCrmIcons } from '../utils/cmsSidebarCrmIcons';
 import { useExtensions } from '../hooks/useExtensions';
-import { useSettingsTabGroups } from '../pages/settings/SettingsPage';
+import { useSettingsTabGroups } from '../pages/settings/settingsTabGroups';
 import { CheckoutNoteModal } from './common/CheckoutNoteModal';
 import { ActivityReminderPopup } from './common/ActivityReminderPopup';
 import { onWebPushOpen, syncWebPush } from '../utils/webPush';
-import { ModuleTour } from '../tours/ModuleTour';
-import { LeadsTour } from '../tours/LeadsTour';
-import { ClientsTour } from '../tours/ClientsTour';
-import { ContactsTour } from '../tours/ContactsTour';
-import { ProjectsTour } from '../tours/ProjectsTour';
-import { TasksTour } from '../tours/TasksTour';
-import { TimeLogsTour } from '../tours/TimeLogsTour';
-import { QuotationsTour } from '../tours/QuotationsTour';
-import { InvoicesTour } from '../tours/InvoicesTour';
-import { ExpensesTour } from '../tours/ExpensesTour';
-import { DataQualityTour } from '../tours/DataQualityTour';
-import { SalesOrdersTour } from '../tours/SalesOrdersTour';
-import { SamplesTour } from '../tours/SamplesTour';
-import { OpportunitiesTour } from '../tours/OpportunitiesTour';
-import { TicketsTour } from '../tours/TicketsTour';
-import { CustomerSuccessTour } from '../tours/CustomerSuccessTour';
-import { MarketingTour } from '../tours/MarketingTour';
-import { AuditTour } from '../tours/AuditTour';
-import { SettingsTour } from '../tours/SettingsTour';
-import { DashboardTour } from '../tours/DashboardTour';
-import { ReportsTour } from '../tours/ReportsTour';
 import { TourControlBar } from '../tours/TourControlBar';
+// CRM 3.83.0: the tours download only when one is needed (first visit of a page, a tour in progress, or started).
+import { TourHost } from './TourHost';
 
 /** Sidebar labels for the core modules a CRM extension can hide (matched by text, too). */
 const EXTENSION_MODULE_LABELS: Record<string, string> = {
   projects: 'Projects',
   tasks: 'Tasks',
   'time-logs': 'Time Logs',
+  shifts: 'Shifts',
   'sales-orders': 'Sales Orders',
   activities: 'Activities',
 };
@@ -234,31 +216,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
       }`}
       data-theme={theme}
     >
-      {canUseTours && (
-        <>
-          <ModuleTour />
-          <LeadsTour />
-          <ClientsTour />
-          <ContactsTour />
-          <ProjectsTour />
-          <TasksTour />
-          <TimeLogsTour />
-          <QuotationsTour />
-          <InvoicesTour />
-          <ExpensesTour />
-          <DataQualityTour />
-          <SalesOrdersTour />
-          <SamplesTour />
-          <OpportunitiesTour />
-          <TicketsTour />
-          <CustomerSuccessTour />
-          <MarketingTour />
-          <AuditTour />
-          <SettingsTour />
-          <DashboardTour />
-          <ReportsTour />
-        </>
-      )}
+      {canUseTours && <TourHost />}
 
       <div className="sticky top-0 z-[60]">
         {canUseTours && <TourControlBar />}

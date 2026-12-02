@@ -39,6 +39,7 @@ import {
 import { ClientSelect } from '../../components/clients/ClientSelect';
 import { resolveClientAvatarColor } from '../../utils/clientAvatar';
 import { useDefaultCurrency } from '../../hooks/useDefaultCurrency';
+import { projectDateProblem, todayDateInput } from '../../utils/projectRules';
 
 const fieldClass =
   'h-9 px-3 text-xs border border-zinc-200 rounded-lg outline-none focus:border-zinc-400 w-full box-border bg-white text-zinc-900 transition-colors';
@@ -334,6 +335,12 @@ export const ProjectCreatePage: React.FC = () => {
     }
     if (!clientId) {
       setError('Please select a client.');
+      return;
+    }
+    // CRM 3.81.0: start not in the past, due date not in the past and not before the start.
+    const dateProblem = projectDateProblem(startDate, deadline, { isNew: true });
+    if (dateProblem) {
+      setError(dateProblem);
       return;
     }
     if (isLiveProjectStatus(status) && !liveUrl.trim()) {
@@ -913,6 +920,7 @@ export const ProjectCreatePage: React.FC = () => {
                   <input
                     type="date"
                     className={fieldClass}
+                    min={todayDateInput()}
                     value={startDate}
                     onChange={(e) => setStartDate(e.target.value)}
                   />
@@ -924,6 +932,7 @@ export const ProjectCreatePage: React.FC = () => {
                   <input
                     type="date"
                     className={fieldClass}
+                    min={startDate && startDate > todayDateInput() ? startDate : todayDateInput()}
                     value={deadline}
                     onChange={(e) => setDeadline(e.target.value)}
                   />

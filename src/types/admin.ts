@@ -93,6 +93,12 @@ export interface CrmSettings {
   auto_invoice_on_full_payment?: boolean;
   /** Settings → General: an extension's booking may start after the advance (else after full payment). */
   allow_booking_after_advance?: boolean;
+  /** CRM 3.81.0: task hours must fit the project's estimated hours (ask to increase). Default ON. */
+  project_task_hours_check?: boolean;
+  /** CRM 3.81.0: project and task date rules (past dates, within the project dates). Default ON. */
+  project_task_date_check?: boolean;
+  /** CRM 3.82.0: shift report — a start / stop within this many minutes of the shift is not late / early (0–120). */
+  shift_late_grace_minutes?: number;
   proforma_prefix: string;
   /** Default advance on a quotation, as a percentage of the total. */
   default_advance_percent: number;

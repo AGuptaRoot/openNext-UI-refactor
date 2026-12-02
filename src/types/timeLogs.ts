@@ -37,7 +37,11 @@ export interface TimeLogItem {
   status?: 'Running' | 'Completed' | string;
   entryType?: TimeLogEntryType;
   sessionType?: 'regular' | 'overtime' | string;
+  /** CRM 3.86.0: the viewer may stop / submit / delete this entry (owner, admin / CRM Manager, Project Manager on the project, project lead). */
+  canManage?: boolean;
   overtimeSessionId?: string;
+  /** CRM 3.78.0: why this entry counts 0 hours (e.g. a timer started after the shift ended). */
+  uncountedReason?: string;
   approvalStatus?: TimeLogApprovalStatus;
   rejectionReason?: string;
   isLocked?: boolean;
@@ -200,6 +204,27 @@ export interface OvertimeSession {
   overtimeStartTime?: string | null;
   overtimeEndTime?: string | null;
   actualDurationMinutes?: number;
+}
+
+/** CRM 3.76.0: a finished overtime waiting for (or after) manager review. */
+export interface OvertimeReviewItem {
+  _id: string;
+  userId: string;
+  employeeName: string;
+  projectId: string;
+  projectName: string;
+  taskId?: string | null;
+  taskTitle?: string;
+  workDescription: string;
+  expectedDurationMinutes?: number | null;
+  overtimeStartTime?: string | null;
+  overtimeEndTime?: string | null;
+  actualDurationMinutes: number;
+  approvalStatus: 'Pending' | 'Approved' | 'Rejected' | string;
+  /** CRM 3.79.0: set when the timer was not stopped and the server stopped it at the limit. */
+  autoStoppedAt?: string | null;
+  reviewedAt?: string | null;
+  reviewNote?: string;
 }
 
 export interface OvertimeTaskOption {
